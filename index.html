@@ -672,7 +672,8 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
       <div class="ar-guide" id="ar-guide" hidden>
         <b id="ar-guide-text">基礎板の四隅を押してください (0 / 4)</b>
         <div class="ar-rows" id="ar-cal-row">
-          <p class="hint">カメラに本物の基礎板を映して、四隅のかどを 1 つずつ押します (順番は自由)。基礎板が小さく映るときは「切り抜く」で広げると押しやすくなります。合わせた後は、カメラと基礎板を動かさないでください。</p>
+          <p class="hint">四隅のポッチを赤く塗った基礎板なら、映すだけで自動で合わせ、動かしても追いかけます。塗っていないときは、四隅のかどを 1 つずつ押します (順番は自由。押して合わせたときは、合わせた後にカメラと基礎板を動かさないでください)。基礎板が小さく映るときは「切り抜く」で広げると押しやすくなります。</p>
+          <div class="row"><label class="check"><input type="checkbox" id="ar-auto2" checked><span>赤い四隅を自動で追う</span></label></div>
           <div class="row"><select class="input grow" id="ar-plate" aria-label="基礎板の大きさ"></select><button class="btn" id="ar-crop2" type="button">切り抜く</button><button class="btn" id="ar-uncrop2" type="button" hidden>全体に戻す</button><button class="btn" id="ar-undo-tap" type="button">1 つ戻す</button><button class="btn" id="ar-cancel" type="button">やめる</button></div>
         </div>
         <div class="row"><button class="btn" id="ar-flip2" type="button" title="背面のカメラと前面のカメラ (インカメラ) を切り替える">カメラ切替 (前面 / 背面)</button></div>
@@ -687,6 +688,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
           <button class="btn" id="ar-crop-plate" type="button" title="基礎板のまわりだけを大きく見せる">基礎板の所だけ</button>
           <button class="btn" id="ar-uncrop" type="button" hidden>全体に戻す</button>
           <label class="check"><input type="checkbox" id="ar-marks" checked><span>目印</span></label>
+          <label class="check"><input type="checkbox" id="ar-auto" checked><span>赤い四隅を自動で追う</span></label>
           <button class="btn" id="ar-flip" type="button" title="背面のカメラと前面のカメラ (インカメラ) を切り替える">カメラ切替</button>
           <button class="btn" id="ar-redo" type="button">合わせ直す</button>
           <button class="btn" id="ar-exit" type="button">デジタルに戻る</button>
@@ -1719,6 +1721,79 @@ function orderQuad(p) {
   let s = 0;
   for (let i = 1; i < 4; i++) if (q[i][0] + q[i][1] < q[s][0] + q[s][1]) s = i;
   return [...q.slice(s), ...q.slice(0, s)];
+}
+// ---- 赤く塗った四隅のポッチを、カメラの映像から見つける
+// rgba: 小さく縮めた映像 (ImageData.data)。赤い所のかたまりを探し、[{x, y, n}] (中心のピクセル位置と大きさ) を大きい順に返す
+function findRedBlobs(rgba, w, h) {
+  const N = w * h, mask = new Uint8Array(N);
+  for (let i = 0, j = 0; i < N; i++, j += 4) {
+    const r = rgba[j], g = rgba[j + 1], b = rgba[j + 2], m = g > b ? g : b;
+    // 赤: 明るさがあり、緑・青よりはっきり強い (茶色・橙・肌色は落とす)
+    if (r >= 70 && r - m >= 45 && r - m >= 0.38 * r && g < r * 0.62) mask[i] = 1;
+  }
+  const lab = new Int32Array(N), stack = new Int32Array(N), out = [];
+  const minN = Math.max(3, Math.round(N * 0.00004)), maxN = Math.round(N * 0.03);
+  let id = 0;
+  for (let i = 0; i < N; i++) {
+    if (!mask[i] || lab[i]) continue;
+    id++;
+    let sp = 0, n = 0, sx = 0, sy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+    stack[sp++] = i; lab[i] = id;
+    while (sp) {
+      const k = stack[--sp], x = k % w, y = (k - x) / w;
+      n++; sx += x; sy += y;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && mask[k - 1] && !lab[k - 1]) { lab[k - 1] = id; stack[sp++] = k - 1; }
+      if (x < w - 1 && mask[k + 1] && !lab[k + 1]) { lab[k + 1] = id; stack[sp++] = k + 1; }
+      if (y > 0 && mask[k - w] && !lab[k - w]) { lab[k - w] = id; stack[sp++] = k - w; }
+      if (y < h - 1 && mask[k + w] && !lab[k + w]) { lab[k + w] = id; stack[sp++] = k + w; }
+    }
+    if (n < minN || n > maxN) continue;
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (n / (bw * bh) < 0.3 || Math.max(bw, bh) > 4 * Math.min(bw, bh)) continue;  // 細長い・すかすか = ポッチではない
+    out.push({ x: sx / n + 0.5, y: sy / n + 0.5, n });
+  }
+  return out.sort((a, b) => b.n - a.n);
+}
+function quadArea(q) {
+  let a = 0;
+  for (let i = 0; i < 4; i++) { const p = q[i], r = q[(i + 1) % 4]; a += p[0] * r[1] - r[0] * p[1]; }
+  return Math.abs(a) / 2;
+}
+// 見つけた点 (大きい順) から、基礎板の四隅らしい 4 つを選ぶ: いちばん広い凸の四角形 (板の上の赤い部品は内側に入る)
+//   pts: [[x, y], ...] (縦横をそろえた単位)。minArea より小さい四角形は選ばない。orderQuad の並び (左上から右回り) で返す
+function pickCornerQuad(pts, minArea = 0) {
+  const c = pts.slice(0, 10);
+  let best = null, bestA = minArea;
+  for (let a = 0; a < c.length; a++) for (let b = a + 1; b < c.length; b++)
+    for (let d = b + 1; d < c.length; d++) for (let e = d + 1; e < c.length; e++) {
+      const q = orderQuad([c[a], c[b], c[d], c[e]]);
+      if (!isConvexQuad(q)) continue;
+      const A = quadArea(q);
+      if (A > bestA) { bestA = A; best = q; }
+    }
+  return best;
+}
+// 前の 4 点 prev に、今見つけた点 pts を対応させる (並びを保つ = 基礎板の向きが変わらない)。
+//   それぞれ gate より近い点に。そろわなければ、四角形を見つけ直して、前といちばん近くなる回し方で並べる。だめなら null
+function trackQuad(prev, pts, gate) {
+  const used = new Set(), got = [];
+  for (const p of prev) {
+    let bi = -1, bd = gate;
+    pts.forEach((q, i) => { if (used.has(i)) return; const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; bi = i; } });
+    if (bi < 0) { got.length = 0; break; }
+    used.add(bi); got.push(pts[bi]);
+  }
+  if (got.length === 4) return got;
+  const q = pickCornerQuad(pts, quadArea(prev) * 0.25);
+  if (!q) return null;
+  let best = null, bd = Infinity;
+  for (let r = 0; r < 4; r++) {
+    const cand = [0, 1, 2, 3].map((i) => q[(i + r) % 4]);
+    const d = cand.reduce((s, p, i) => s + Math.hypot(p[0] - prev[i][0], p[1] - prev[i][1]), 0);
+    if (d < bd) { bd = d; best = cand; }
+  }
+  return best;
 }
 // solveHomography: 平面の 4 点 src[i]=[X,Y] が、画面の 4 点 dst[i]=[u,v] に写る 3x3 の変換 (h33 = 1)。行の配列で返す
 function solveHomography(src, dst) {
@@ -4413,9 +4488,11 @@ const AR_DATA = {
   camMatrix: new THREE.Matrix4(),
   view: null,       // three.js のカメラの画角・ずれ { fov, aspect, fullW, fullH, x, y, W, H }
   warp: null, warpInv: null,  // 四隅をぴったり合わせるための、描いた絵の小さな変形 (作業台の px → px)
+  auto: true,       // 赤く塗った四隅のポッチを自動で見つけ、カメラや基礎板が動いたら追いかける
+  ref: "corner",    // taps が指すもの: "corner" = 基礎板のかど (手で押した)、"stud" = 四隅のポッチの真ん中 (自動で見つけた)
 };
-try { const v = JSON.parse(localStorage.getItem("pocchi-kobo-ar") || "null"); if (v && v.plate) AR_DATA.plate = v.plate; if (v && "marks" in v) AR_DATA.marks = !!v.marks; } catch { /* はじめての人 */ }
-function saveArPrefs() { try { localStorage.setItem("pocchi-kobo-ar", JSON.stringify({ plate: AR_DATA.plate, marks: AR_DATA.marks })); } catch { /* 覚えなくても困らない */ } }
+try { const v = JSON.parse(localStorage.getItem("pocchi-kobo-ar") || "null"); if (v && v.plate) AR_DATA.plate = v.plate; if (v && "marks" in v) AR_DATA.marks = !!v.marks; if (v && "auto" in v) AR_DATA.auto = !!v.auto; } catch { /* はじめての人 */ }
+function saveArPrefs() { try { localStorage.setItem("pocchi-kobo-ar", JSON.stringify({ plate: AR_DATA.plate, marks: AR_DATA.marks, auto: AR_DATA.auto })); } catch { /* 覚えなくても困らない */ } }
 const arActive = () => !AR.is("off");
 // 合わせたカメラで部品を描くか (切り抜いている間も、合わせ終わっていれば描く)
 const arHasPose = () => !!AR_DATA.pose && (AR.is("ready") || (AR.is("cropping") && AR_DATA.cropFrom === "ready"));
@@ -4447,6 +4524,13 @@ function arPlateCorners([w, d]) {
   return [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 }
 
+// taps に合わせる床の 4 点: 基礎板のかど、または四隅のポッチの真ん中 (かどから半ポッチ内側)
+function arRefPoints() {
+  const cs = arPlateCorners(AR_DATA.plate);
+  if (AR_DATA.ref !== "stud") return cs;
+  const [[x0, z0], , [x1, z1]] = [cs[0], cs[1], cs[2]];
+  return [[x0 + 0.5, z0 + 0.5], [x1 - 0.5, z0 + 0.5], [x1 - 0.5, z1 - 0.5], [x0 + 0.5, z1 - 0.5]];
+}
 // 押した 4 点から、カメラを求める
 function arSolve() {
   if (AR_DATA.taps.length < 4) return false;
@@ -4455,7 +4539,7 @@ function arSolve() {
   const pcx = c.ox + c.dw / 2, pcy = c.oy + c.dh / 2;
   const stagePts = AR_DATA.taps.map((p) => arToStage(p, c));
   const img = stagePts.map(([u, v]) => [u - pcx, v - pcy]);
-  const world = arPlateCorners(AR_DATA.plate);
+  const world = arRefPoints();
   const half = c.dw / 2, deg = Math.PI / 180;
   const opts = { fDefault: half / Math.tan(31 * deg), fMin: half / Math.tan(55 * deg), fMax: half / Math.tan(10 * deg),
     fixedF: AR_DATA.lockF ? AR_DATA.lockF * c.s : null };
@@ -4480,7 +4564,7 @@ function arSolve() {
     0, 0, 0, 1).invert();
   // 画角は映像全体で決め、作業台に見えている所だけを切り出して描く (setViewOffset)
   AR_DATA.view = { fov: 2 * Math.atan((c.dh / 2) / f) / deg, aspect: c.dw / c.dh, fullW: c.dw, fullH: c.dh, x: -c.ox, y: -c.oy, W: c.W, H: c.H };
-  rebuildArMarks();
+  if (_arMarksKey !== AR_DATA.plate.join()) rebuildArMarks();  // 追いかけている間は毎回作り直さない
   applyArPose();  // 次の描画を待たずに使う (すぐ後のクリックも、合わせたカメラで当たり判定する)
   // 押した四隅は、映像の上の正確な位置。求めたカメラで写した四隅とのわずかな差を、絵の変形でなくす
   // (どの角を動かしても、ほかの 3 つの角は押した所から動かない)
@@ -4527,7 +4611,9 @@ function applyArPose() {
 const arMarks = new THREE.Group();
 arMarks.visible = false;
 scene.add(arMarks);
+let _arMarksKey = "";
 function rebuildArMarks() {
+  _arMarksKey = AR_DATA.plate.join();
   for (const c of [...arMarks.children]) { arMarks.remove(c); c.geometry && c.geometry.dispose(); }
   const [w, d] = AR_DATA.plate;
   const cs = arPlateCorners(AR_DATA.plate);
@@ -4578,13 +4664,17 @@ function syncArView() {
 }
 function refreshArGuide() {
   const n = AR_DATA.taps.length;
-  $("ar-guide-text").textContent = n < 4 ? `基礎板の四隅を押してください (${n} / 4)` : "四隅がうまく合いません。押し直してください";
+  $("ar-guide-text").textContent = n >= 4 ? "四隅がうまく合いません。押し直してください"
+    : AR_DATA.auto && !n ? "赤く塗った四隅のポッチを探しています… (基礎板全体を映してください)"
+    : `基礎板の四隅を押してください (${n} / 4)`;
   $("ar-undo-tap").disabled = !n;
 }
 function refreshArBar() {
   const [w, d] = AR_DATA.plate, p = AR_DATA.pose;
   let msg = `基礎板 ${w}×${d} に重ねています。黄色い丸が本物のポッチと重なっていれば OK`;
-  if (p && p.err > 0.15) msg += "。四隅が少しずれているかもしれません (角の印を動かして直せます)";
+  if (AR_DATA.ref === "stud" && AR_DATA.auto) msg = AR_DATA.lost ? "赤い四隅を見失っています。基礎板全体を映してください (見つかると、また追いかけます)" : `基礎板 ${w}×${d} を追いかけて重ねています。黄色い丸が本物のポッチと重なっていれば OK`;
+  if (AR_DATA.lost) { /* 見失っている間は、ずれの話はしない */ }
+  else if (p && p.err > 0.15) msg += "。四隅が少しずれているかもしれません (角の印を動かして直せます)";
   else if (!AR_DATA.fEstimated) msg += "。真上に近いので、カメラの画角はおおよそです";
   $("arbar-text").textContent = msg;
 }
@@ -4603,6 +4693,7 @@ function renderArHandles() {
     h.setAttribute("aria-label", `${i + 1} つ目の角 (ドラッグで動かせます)`);
     h.addEventListener("pointerdown", (ev) => {
       ev.preventDefault(); ev.stopPropagation();
+      if (AR_DATA.auto && AR.is("ready")) setArAuto(false, "角を手で動かすので、自動で追いかけるのを止めました");
       try { h.setPointerCapture(ev.pointerId); } catch { /* つかめなくても、印の上で動かせば追いかける */ }
       // つかんだ所と角の中心のずれを保つ (押した瞬間に角が指の位置へ跳ばない)
       const r0 = $("stage").getBoundingClientRect();
@@ -4624,6 +4715,13 @@ function renderArHandles() {
     });
     box.append(h);
   });
+}
+// 印の位置だけを動かす (追いかけている間、毎回ボタンを作り直さない)
+function moveArHandles() {
+  const box = $("ar-handles");
+  if (box.children.length !== AR_DATA.taps.length) { renderArHandles(); return; }
+  const c = arCover();
+  AR_DATA.taps.forEach((p, i) => { const [u, v] = arToStage(p, c); box.children[i].style.left = u + "px"; box.children[i].style.top = v + "px"; });
 }
 function arRelayout() {
   if (!arActive()) return;
@@ -4698,6 +4796,8 @@ function arTap(ev) {
   ev.preventDefault(); ev.stopPropagation();
   const r = $("stage").getBoundingClientRect();
   if (AR_DATA.taps.length >= 4) AR_DATA.taps = [];
+  if (AR_DATA.auto) setArAuto(false, "手で四隅を押すので、自動で見つけるのを止めました (「赤い四隅を自動で追う」で戻せます)");
+  AR_DATA.ref = "corner";
   AR_DATA.taps.push(arFromStage([ev.clientX - r.left, ev.clientY - r.top]));
   if (AR_DATA.taps.length === 4) arFinishCorners();
   else { refreshArGuide(); renderArHandles(); }
@@ -4709,6 +4809,85 @@ function arFinishCorners() {
   AR.go("ready");  // 先に ready にしてから解く (解いたカメラをすぐ使うため)
   if (!arSolve()) { AR.go("calibrating"); refreshArGuide(); renderArHandles(); return; }
   syncArView();
+}
+
+// ---- 赤い四隅を自動で見つけて追いかける (映像を小さく縮めて、だいたい 1 秒に 15 回調べる)
+const _arTrack = { cv: null, ctx: null, last: 0, cand: null, seen: 0, raf: 0 };
+function setArAuto(on, msg) {
+  AR_DATA.auto = !!on;
+  for (const id of ["ar-auto", "ar-auto2"]) $(id).checked = AR_DATA.auto;
+  saveArPrefs();
+  _arTrack.cand = null; _arTrack.seen = 0; AR_DATA.lost = 0;
+  if (msg) toast(msg, "info", 5000);
+  if (AR_DATA.auto && AR.is("ready") && AR_DATA.ref !== "stud") {  // 手で合わせた後に入れた: 赤い四隅を見つけ直す
+    AR_DATA.taps = []; AR_DATA.pose = null; AR_DATA.lockF = null; AR.go("calibrating");
+  }
+  if (AR.is("calibrating")) refreshArGuide();
+  if (AR.is("ready")) refreshArBar();
+  startArTracking();
+}
+function startArTracking() {
+  if (!_arTrack.raf && AR_DATA.auto && arActive()) _arTrack.raf = requestAnimationFrame(arTrackTick);
+}
+// 映像の中の赤い点を、映像の 0〜1 の位置で返す。aspect: 縦横をそろえるための 横 / 縦
+function arDetectRed() {
+  const v = $("ar-video");
+  if (!v.videoWidth || v.readyState < 2) return null;
+  const W = 320, H = Math.max(1, Math.round(W * v.videoHeight / v.videoWidth));
+  if (!_arTrack.cv) { _arTrack.cv = document.createElement("canvas"); }
+  const cv = _arTrack.cv;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; _arTrack.ctx = cv.getContext("2d", { willReadFrequently: true }); }
+  _arTrack.ctx.drawImage(v, 0, 0, W, H);
+  const blobs = findRedBlobs(_arTrack.ctx.getImageData(0, 0, W, H).data, W, H);
+  return { pts: blobs.map((b) => [b.x / W, b.y / H]), aspect: v.videoWidth / v.videoHeight };
+}
+function arTrackTick(now) {
+  _arTrack.raf = 0;
+  if (!AR_DATA.auto || !arActive()) return;
+  _arTrack.raf = requestAnimationFrame(arTrackTick);
+  if (now - _arTrack.last < 66 || !AR.is("calibrating", "ready")) return;
+  _arTrack.last = now;
+  const det = arDetectRed();
+  if (!det) return;
+  // 縦横をそろえた単位 (映像の高さ = 1) で比べる
+  const A = det.aspect, toSq = (p) => [p[0] * A, p[1]], fromSq = (p) => [p[0] / A, p[1]];
+  const pts = det.pts.map(toSq);
+  if (AR.is("calibrating")) {
+    if (AR_DATA.taps.length) return;  // 手で押している途中
+    const q = pickCornerQuad(pts, 0.004);
+    // 3 回続けて同じ所に見えたら合わせる (たまたま赤い物が映っただけで合わせない)
+    if (q && _arTrack.cand && q.every((p, i) => Math.hypot(p[0] - _arTrack.cand[i][0], p[1] - _arTrack.cand[i][1]) < 0.03)) _arTrack.seen++;
+    else _arTrack.seen = q ? 1 : 0;
+    _arTrack.cand = q;
+    if (_arTrack.seen < 3) return;
+    _arTrack.cand = null; _arTrack.seen = 0;
+    AR_DATA.ref = "stud";
+    AR_DATA.taps = q.map(fromSq);
+    arFinishCorners();
+    if (AR.is("ready")) toast("赤い四隅を見つけて合わせました。動かしても追いかけます", "info", 5000);
+    return;
+  }
+  if (AR_DATA.ref !== "stud") return;  // 手で合わせたものは動かさない
+  const prev = AR_DATA.taps.map(toSq);
+  const side = Math.sqrt(quadArea(prev));
+  const got = trackQuad(prev, pts, Math.max(0.03, side * 0.25));
+  if (!got) {
+    if (++AR_DATA.lost === 8) refreshArBar();  // 0.5 秒ほど見失ったら知らせる (合わせた所はそのまま)
+    return;
+  }
+  if (AR_DATA.lost) { AR_DATA.lost = 0; refreshArBar(); }
+  // 少しだけならす (映像の細かいゆれで、絵がぷるぷるしないように)。ほとんど動いていなければ解き直さない
+  const vh = $("ar-video").videoHeight || 720;
+  let moved = 0;
+  const next = prev.map((p, i) => {
+    const d = Math.hypot(got[i][0] - p[0], got[i][1] - p[1]);
+    moved = Math.max(moved, d);
+    const a = d * vh > 6 ? 1 : 0.5;  // 大きく動いたらすぐ追いつく
+    return [p[0] + (got[i][0] - p[0]) * a, p[1] + (got[i][1] - p[1]) * a];
+  });
+  if (moved * vh < 0.6) return;
+  AR_DATA.taps = next.map(fromSq);
+  if (arSolve()) { moveArHandles(); needRender = true; }
 }
 
 async function startAR() {
@@ -4731,7 +4910,9 @@ async function startAR() {
     await v.play().catch(() => {});
     if (!v.videoWidth) await new Promise((r) => { v.onloadedmetadata = r; setTimeout(r, 1500); });
     AR_DATA.taps = []; AR_DATA.pose = null; AR_DATA.lockF = null; AR_DATA.crop = [0, 0, 1, 1];
+    AR_DATA.ref = "corner"; AR_DATA.lost = 0; _arTrack.cand = null; _arTrack.seen = 0;
     AR.go("calibrating");
+    startArTracking();
   } catch (e) {
     AR.go("off");
     const name = e && e.name;
@@ -4793,7 +4974,8 @@ function initAR() {
   }
   $("ar-undo-tap").onclick = () => { AR_DATA.taps.pop(); refreshArGuide(); renderArHandles(); };
   $("ar-cancel").onclick = () => stopAR();
-  $("ar-redo").onclick = () => { AR_DATA.taps = []; AR_DATA.pose = null; AR_DATA.lockF = null; AR.go("calibrating"); };
+  $("ar-redo").onclick = () => { AR_DATA.taps = []; AR_DATA.pose = null; AR_DATA.lockF = null; AR_DATA.lost = 0; AR.go("calibrating"); };
+  for (const id of ["ar-auto", "ar-auto2"]) { $(id).checked = AR_DATA.auto; $(id).onchange = (e) => setArAuto(e.target.checked); }
   $("ar-rotate").onclick = () => {
     const square = AR_DATA.plate[0] === AR_DATA.plate[1];
     AR_DATA.k = (AR_DATA.k + (square ? 1 : 2)) % 4; AR_DATA.kChosen = true;
