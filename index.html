@@ -250,7 +250,7 @@ input[type="range"] { accent-color: var(--brick); min-width: 0; }
 /* ひらく・変換: 作業台を左右 2 画面に (左 = 元の 3D、右 = レゴ)。ほかの作業台の物は隠す */
 .split { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; z-index: 3; }
 .split[hidden] { display: none; }
-body.split-on .stage > :not(.split) { display: none !important; }
+body.split-on .stage > :not(.split):not(#toasts):not(#busy):not(#drop) { display: none !important; }
 .pane { position: relative; border-radius: var(--r); overflow: hidden; background: var(--stage); border: 1.5px solid var(--line); min-height: 0; }
 .pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .pane-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 16px; text-align: center; color: var(--muted); font-weight: 700; pointer-events: none; }
@@ -3750,6 +3750,7 @@ async function adoptSource(name, conf, rec) {
     hollow: !!conf.hollow, basicColors: !!conf.basicColors, layerH, keepSupport: !!(conf.hollow && conf.bottomUpOnly) });
   S.sources.set(name, { root: model.root, ext: model.ext, frame });
   CV.model = model;  // 元のモデルは 1 つだけ: 最後に読んだもの
+  PV.result = null;
   showSource(model);
   return model;
 }
@@ -5683,10 +5684,11 @@ function buildConvertDialog() {
 }
 // 「変換」に入った: 確定したモデルがあれば、その設定と結果を出す。なければ今の設定でプレビュー
 // CV.dirty: 右がプレビュー (確定前) か。確定したものと違う設定にすると true
+// 元のモデルが残っている変換 (部品を全部消していても)
+function sourceGroup() { return [...S.groups.keys()].reverse().find((n) => S.sources.has(n)) || null; }
 function enterConvert() {
   if (!CV.model) return;
-  const name = convertedGroup();
-  CV.group = name && S.sources.has(name) ? name : null;
+  CV.group = sourceGroup();
   const m = CV.model;
   $("cv-file").textContent = CV.group ? `${m.name}${m.ext} から作ったモデルです。設定を変えると、右にプレビューが出ます。`
     : `${m.name}${m.ext} をブロックに置き換えます。`;
@@ -5697,10 +5699,12 @@ function enterConvert() {
     PV.src.matrix.copy(sourceMatrix(S.sources.get(CV.group).frame));
     PV.src.matrixWorldNeedsUpdate = true;
     const parts = S.parts.filter((q) => q.group === CV.group);
-    showOut(parts, false);
-    PV.box = modelBox(parts);
-    frameSplit(PV.box);
     CV.dirty = false;
+    if (parts.length) {
+      showOut(parts, false);
+      PV.box = modelBox(parts);
+      frameSplit(PV.box);
+    } else schedulePreview(0);  // 変換した部品が残っていない: 今の設定でプレビュー (確定で作り直す)
   } else {
     CV.updateRes(); syncMcScale();
     showPreviewModel(m);
@@ -5714,13 +5718,13 @@ async function confirmConvert() {
   if (!CV.model) return;
   if (CV.group && !CV.dirty) { selectStep("edit"); return; }
   const opts = convertOptions();
-  const ready = PV.result && PV.result.key === optsKey(opts) ? PV.result.res : null;  // プレビューと同じ設定なら作り直さない
+  const ready = PV.result && PV.result.key === optsKey(opts) && PV.result.model === CV.model ? PV.result.res : null;  // プレビューと同じ設定なら作り直さない
   if (CV.group) {
     if (groupEdited(CV.group) && !(await askConfirm("編集での直しは消えます。作り直しますか？", "作り直す"))) return;
     await reconvertGroup(CV.group, opts, ready);
   } else await runConvert(opts, CV.model, false, ready);
   clearTimeout(PV.timer); PV.seq++;
-  CV.group = convertedGroup();
+  CV.group = sourceGroup();
   CV.dirty = false;
   if (CV.group) showOut(S.parts.filter((q) => q.group === CV.group), false);
   refreshStepper();
@@ -5895,7 +5899,7 @@ async function updatePreview() {
     $("pv-stats").textContent = `使う${need === BRICK_H ? "ブリック" : "プレート"}が選ばれていません`;
     return;
   }
-  let res = PV.result && PV.result.key === key ? PV.result.res : null;
+  let res = PV.result && PV.result.key === key && PV.result.model === CV.model ? PV.result.res : null;
   if (!res) {
     PREVIEW.go("computing");
     await nextFrame();
@@ -5904,7 +5908,7 @@ async function updatePreview() {
       PREVIEW.go("error"); $("pv-stats").textContent = `プレビューを作れませんでした: ${e.message || e}`; return;
     }
     if (my !== PV.seq) return;
-    PV.result = { key, res };
+    PV.result = { key, res, model: CV.model };
   }
   // 変換後 (確定前のプレビュー): パーツを部品ごとにまとめて、半透明で描く
   showOut(res.parts, true);
@@ -6021,7 +6025,7 @@ async function runConvert(opts = convertOptions(), model = CV.model, silent = fa
     const offsetX = opts.replace ? 0 : besideOffset(res.parts);
     opts = { ...opts, offsetX };
     edit(() => {
-      if (opts.replace) { S.parts = []; S.sel.clear(); S.active = null; S.groups.clear(); }
+      if (opts.replace) { S.parts = S.parts.filter((q) => !q.group); S.sel.clear(); S.active = null; S.groups.clear(); }
       const created = res.parts.map((q) => newPart(q.part, q.color, q.x + offsetX, q.y, q.z, q.rot, name));
       S.parts.push(...created);
       S.sel.clear(); S.active = created.length ? created[0].id : null;
@@ -6141,7 +6145,7 @@ function askConfirm(message, okLabel) {
 function closeModel() {
   stopPlay();
   if (S.parts.length || S.groups.size) edit(() => { S.parts = []; S.sel.clear(); S.active = null; S.groups.clear(); });
-  CV.model = null; CV.group = null; CV.dirty = false;
+  CV.model = null; CV.group = null; CV.dirty = false; PV.result = null; PV.framed = false;
   S.sources.clear();
   syncSourceStore();
   showSource(null);
@@ -6485,6 +6489,7 @@ function onLeaveStep(from, to) {
 }
 function onEnterStep(to) {
   if (to === "convert") enterConvert();
+  if (to === "open") showOut(S.parts.length ? S.parts : null, false);
   if (to === "build") {  // 前に見ていた所から。初めてなら 1 段目
     _bomKey = "";
     if (refreshBuildWarn()) toast(`組み立てで気になる所があります: ${issueText(buildIssues())}。左の欄の「編集で確かめる」で選んで見られます`, "warn", 10000);
