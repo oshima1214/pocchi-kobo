@@ -1,0 +1,12 @@
+{
+  "name": "pocchi-kobo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "jszip": "3.10.1",
+    "three": "0.160.0"
+  }
+}

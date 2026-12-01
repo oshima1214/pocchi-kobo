@@ -6652,6 +6652,8 @@ window.__pocchi = { state: appState, whenIdle, machines: { gesture: GESTURE, pre
     const v = toThree(x, y, z).project(camera), r = canvas.getBoundingClientRect();
     return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
   } };
+// テストから今の状態を読むための窓 (読むだけ。動きは変えない)
+window.__pk = { S, CV, get step() { return S.step; } };
 start();
 
 </script>
