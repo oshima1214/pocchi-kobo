@@ -246,6 +246,15 @@ input[type="range"] { accent-color: var(--brick); min-width: 0; }
 /* 作業台 */
 .stage { position: relative; background: var(--stage); min-width: 0; min-height: 0; overflow: hidden; }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+/* ひらく・変換: 作業台を左右 2 画面に (左 = 元の 3D、右 = レゴ)。ほかの作業台の物は隠す */
+.split { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; z-index: 3; }
+.split[hidden] { display: none; }
+body.split-on .stage > :not(.split) { display: none !important; }
+.pane { position: relative; border-radius: var(--r); overflow: hidden; background: var(--stage); border: 1.5px solid var(--line); min-height: 0; }
+.pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.pane-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 16px; text-align: center; color: var(--muted); font-weight: 700; pointer-events: none; }
+.pane-tag { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: var(--sun); color: #16181B; border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 800; box-shadow: var(--shadow); pointer-events: none; white-space: nowrap; }
+.pane-tag[hidden], .pane-empty[hidden] { display: none; }
 .hud { position: absolute; left: 12px; top: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; pointer-events: none; }
 .chip { pointer-events: auto; background: var(--chip); border-radius: 999px; padding: 5px 12px; box-shadow: var(--shadow); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
 .chip.mode { background: var(--sun); color: #16181B; }
@@ -434,6 +443,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
   .app { height: auto; min-height: 100%; }
   .main { grid-template-columns: 1fr; }
   /* 作業台 (3D) は黄色い看板のすぐ下に貼り付けて、下の道具箱をスクロールしても見えたままにする */
+  .split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .stage { height: 42vh; height: 42svh; min-height: 260px; order: -1; position: sticky; z-index: 4;
     top: calc(env(safe-area-inset-top, 0px) + var(--head-h, 64px)); border-bottom: 2px solid var(--line); }
   /* 看板の「ひらく・サンプル・書き出す…」は下へスクロールすると隠れ、上へ戻すと出てくる */
@@ -666,6 +676,14 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
     <section class="stage" id="stage" aria-label="作業台">
       <video id="ar-video" class="ar-video" playsinline muted hidden></video>
       <canvas id="view"></canvas>
+      <div class="split" id="split" hidden>
+        <div class="pane" id="pane-src"><canvas id="pv-src"></canvas><span class="pv-label">元の 3D モデル</span>
+          <p class="pane-empty">ここに元の 3D モデルが出ます</p></div>
+        <div class="pane" id="pane-out"><canvas id="pv-out"></canvas><span class="pv-label">レゴのモデル</span>
+          <span class="pane-tag" id="pv-tag" hidden>プレビュー (まだ確定していません)</span>
+          <span class="pv-busy" id="pv-busy" hidden>計算中…</span>
+          <p class="pane-empty">変換するとレゴのモデルが出ます</p></div>
+      </div>
       <div class="ar-handles" id="ar-handles"></div>
       <div class="ar-cropbox" id="ar-cropbox" hidden></div>
       <div class="ar-guide" id="ar-guide" hidden>
@@ -806,8 +824,6 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
     <div class="dlg-head"><h2 id="cv-title">ブロックに変換</h2><button class="btn x" value="cancel" type="submit" aria-label="閉じる">×</button></div>
     <div class="dlg-body cv-layout">
       <div class="cv-preview" aria-label="プレビュー">
-        <div class="pv-pane"><canvas id="pv-src"></canvas><span class="pv-label">変換前 (元の 3D モデル)</span></div>
-        <div class="pv-pane"><canvas id="pv-out"></canvas><span class="pv-label">変換後のプレビュー</span><span class="pv-busy" id="pv-busy" hidden>計算中…</span></div>
         <div class="row pv-tools">
           <label class="check"><input type="checkbox" id="pv-cut"><span>断面で見る <small class="hint">中を空けたときの中身が見える</small></span></label>
         </div>
@@ -5707,6 +5723,8 @@ function initPreview() {
   PV.mat = partMaterial.clone();
   PV.mat.side = THREE.DoubleSide;  // 断面から中が見えるように
   PV.ghostMat = new THREE.MeshBasicMaterial({ color: 0xd7141a, transparent: true, opacity: 0.35, depthWrite: false });
+  PV.ghostOutMat = PV.mat.clone();  // 確定前のプレビュー: 半透明
+  Object.assign(PV.ghostOutMat, { transparent: true, opacity: 0.4, depthWrite: false });
   for (const v of PV.views) v.renderer.localClippingEnabled = true;
   PV.src = new THREE.Group(); PV.src.matrixAutoUpdate = false;
   PV.out = new THREE.Group();
@@ -5719,6 +5737,68 @@ function refreshReplaceWarn() {
   const on = !CV.group && n > 0;
   $("cv-replace-warn").hidden = !on;
   if (on) $("cv-replace-text").textContent = `今ある ${n} パーツは消えます (元に戻すで戻せます)`;
+}
+// 作業台を 2 画面にする (ひらく・変換の間)
+function setSplit(on) {
+  document.body.classList.toggle("split-on", on);
+  $("split").hidden = !on;
+  if (on) { initPreview(); requestAnimationFrame(renderPreviewViews); }
+  else needRender = true;
+}
+// 2 画面のカメラを箱に合わせる (向きはそのまま。初めてなら斜め上から)
+function frameSplit(box) {
+  const c = box.getCenter(new THREE.Vector3()), r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
+  const dir = PV.framed ? PV.camera.position.clone().sub(PV.views[0].controls.target).normalize()
+    : new THREE.Vector3(0.75, 0.62, 1.05).normalize();
+  const d = r / Math.sin(THREE.MathUtils.degToRad(PV.camera.fov / 2)) * 1.08;
+  for (const v of PV.views) v.controls.target.copy(c);
+  PV.camera.position.copy(c).addScaledVector(dir, d);
+  PV.camera.near = d / 100; PV.camera.far = d * 20;
+  PV.framed = true;
+  for (const v of PV.views) v.controls.update();
+  renderPreviewViews();
+}
+// 左: 元の 3D モデル (null で空に)。変換する前は、底を床にそろえ一番長い辺 24 ポッチの大きさで見せる
+function showSource(model) {
+  initPreview();
+  for (const c of [...PV.src.children]) PV.src.remove(c);
+  PV.srcMats = [];
+  $("pane-src").querySelector(".pane-empty").hidden = !!model;
+  if (!model) { renderPreviewViews(); return; }
+  const clone = model.root.clone(true);
+  clone.traverse((o) => {  // 断面で切れるよう、材質は複製して使う (元のモデルの材質は変えない)
+    if (!o.isMesh) return;
+    const list = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => {
+      const c = m.clone(); c.side = THREE.DoubleSide; PV.srcMats.push(c); return c;
+    });
+    o.material = Array.isArray(o.material) ? list : list[0];
+  });
+  PV.src.add(clone);
+  const b = new THREE.Box3().setFromObject(clone), size = b.getSize(new THREE.Vector3());
+  const k = 24 * STUD * U / Math.max(size.x, size.y, size.z, 1e-9), c = b.getCenter(new THREE.Vector3());
+  PV.src.matrix.makeScale(k, k, k).premultiply(new THREE.Matrix4().makeTranslation(-c.x * k, -b.min.y * k, -c.z * k));
+  PV.src.matrixWorldNeedsUpdate = true;
+  frameSplit(new THREE.Box3().setFromObject(PV.src));
+}
+// 右: レゴのモデル (null で空に)。ghost = 確定前のプレビュー (半透明 + 札)
+function showOut(parts, ghost = false) {
+  initPreview();
+  for (const c of [...PV.out.children]) { PV.out.remove(c); if (c.dispose) c.dispose(); }
+  const has = !!(parts && parts.length);
+  $("pane-out").querySelector(".pane-empty").hidden = has;
+  $("pv-tag").hidden = !(has && ghost);
+  if (!has) { renderPreviewViews(); return; }
+  const mat = ghost ? PV.ghostOutMat : PV.mat;
+  const byPart = new Map();
+  for (const q of parts) { if (!byPart.has(q.part)) byPart.set(q.part, []); byPart.get(q.part).push(q); }
+  for (const [part, list] of byPart) {
+    const mesh = new THREE.InstancedMesh(partGeometry(part), mat, list.length);
+    list.forEach((q, i) => { mesh.setMatrixAt(i, partMatrix(q, _m4)); mesh.setColorAt(i, partColor(q.color)); });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    PV.out.add(mesh);
+  }
+  renderPreviewViews();
 }
 function renderPreviewViews() {
   if (!PV.ready) return;
@@ -5733,18 +5813,7 @@ function renderPreviewViews() {
   }
 }
 function showPreviewModel(model) {
-  initPreview();
-  for (const c of [...PV.src.children]) PV.src.remove(c);
-  const clone = model.root.clone(true);
-  PV.srcMats = [];
-  clone.traverse((o) => {  // 断面で切れるよう、材質は複製して使う (元のモデルの材質は変えない)
-    if (!o.isMesh) return;
-    const list = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => {
-      const c = m.clone(); c.side = THREE.DoubleSide; PV.srcMats.push(c); return c;
-    });
-    o.material = Array.isArray(o.material) ? list : list[0];
-  });
-  PV.src.add(clone);
+  showSource(model);
   // C: 左右対称か調べて、対称ならチェックを入れておく (作り直しのときは前の設定のまま)
   try {
     const sym = detectSymmetry(model.root, model.ext);
@@ -5790,16 +5859,7 @@ async function updatePreview() {
   if (my !== PV.seq) return;
   PV.result = { key, res };
   // 変換後: パーツを部品ごとにまとめて描く
-  for (const c of [...PV.out.children]) { PV.out.remove(c); c.dispose(); }
-  const byPart = new Map();
-  for (const q of res.parts) { if (!byPart.has(q.part)) byPart.set(q.part, []); byPart.get(q.part).push(q); }
-  for (const [part, list] of byPart) {
-    const mesh = new THREE.InstancedMesh(partGeometry(part), PV.mat, list.length);
-    list.forEach((q, i) => { mesh.setMatrixAt(i, partMatrix(q, _m4)); mesh.setColorAt(i, partColor(q.color)); });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    PV.out.add(mesh);
-  }
+  showOut(res.parts, false);
   // 下から積めるパーツだけのとき: 抜けるパーツを赤く半透明で見せる (中を空けるときは並べ方が変わるので出さない)
   let removed = 0;
   if (opts.bottomUpOnly && !opts.hollow) {
@@ -5821,17 +5881,7 @@ async function updatePreview() {
   PV.box = modelBox(res.parts);
   applyCut(false);
   // カメラ: 細かさを変えても同じ見え方になるよう、毎回モデルに合わせる (向きはそのまま)
-  const box = modelBox(res.parts);
-  const c = box.getCenter(new THREE.Vector3()), r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
-  const dir = PV.framed ? PV.camera.position.clone().sub(PV.views[0].controls.target).normalize()
-    : new THREE.Vector3(0.75, 0.62, 1.05).normalize();
-  const d = r / Math.sin(THREE.MathUtils.degToRad(PV.camera.fov / 2)) * 1.08;
-  for (const v of PV.views) v.controls.target.copy(c);
-  PV.camera.position.copy(c).addScaledVector(dir, d);
-  PV.camera.near = d / 100; PV.camera.far = d * 20;
-  PV.framed = true;
-  for (const v of PV.views) v.controls.update();
-  renderPreviewViews();
+  frameSplit(modelBox(res.parts));
   // 大きさ・パーツ数
   const [nx, ny, nz] = res.info.studs, layerH = opts.height === "BRICK" ? BRICK_H : PLATE_H;
   const unit = opts.height === "BRICK" ? "ブリック" : "プレート";
@@ -6305,6 +6355,7 @@ function selectStep(id) {
   for (const sec of $$("[data-step-panel]")) sec.hidden = sec.id !== "step-" + id;
   S.step = id;
   setUi("step", id);
+  setSplit(id === "open" || id === "convert");
   document.body.classList.toggle("step-edit-on", id === "edit");  // 道具のバーは、編集の段階の間だけ出す
   _setTbH();
   cancelGesture();
