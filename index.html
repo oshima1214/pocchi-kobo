@@ -108,6 +108,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---- タイトル画面: 3 秒ほど出して消える (押すとすぐ消える) */
 .step-lead { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--pt-bg); border: 1px solid var(--pt-bd); color: var(--ink); font-weight: 700; font-size: 14px; line-height: 1.6; }
+.cf-text { margin: 4px 0; font-weight: 700; line-height: 1.7; }
 .splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--sun); color: #16181B; cursor: pointer;
   transition: opacity .4s ease; }
 .splash.out { opacity: 0; pointer-events: none; }
@@ -877,6 +878,15 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
 </dialog>
 
 <!-- 書き出し -->
+<dialog id="dlg-confirm" aria-labelledby="cf-text">
+  <form method="dialog" class="dlg">
+    <div class="dlg-body"><p id="cf-text" class="cf-text"></p></div>
+    <div class="dlg-foot">
+      <button class="btn" value="no" data-answer="no" type="submit">やめる</button>
+      <button class="btn primary" value="yes" data-answer="yes" type="submit" id="cf-ok">OK</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="dlg-export" aria-labelledby="ex-title">
   <form method="dialog" class="dlg" id="ex-form">
     <div class="dlg-head"><h2 id="ex-title">書き出す</h2><button class="btn x" value="cancel" type="submit" aria-label="閉じる">×</button></div>
@@ -6082,6 +6092,41 @@ function openReconvertDialog() {
   openConvertDialog({ root: src.root, ext: src.ext, name: conf.name || name }, name);
 }
 
+// 確かめる (やめる / okLabel)。閉じたら true か false
+function askConfirm(message, okLabel) {
+  const d = $("dlg-confirm");
+  $("cf-text").textContent = message;
+  $("cf-ok").textContent = okLabel;
+  d.returnValue = "";
+  return new Promise((resolve) => {
+    d.addEventListener("close", () => resolve(d.returnValue === "yes"), { once: true });
+    d.showModal();
+  });
+}
+// 今のモデルを全部閉じる (部品・変換の設定・元の 3D モデル)。部品は「元に戻す」で戻せる
+function closeModel() {
+  stopPlay();
+  if (S.parts.length || S.groups.size) edit(() => { S.parts = []; S.sel.clear(); S.active = null; S.groups.clear(); });
+  CV.model = null;
+  S.sources.clear();
+  syncSourceStore();
+  showSource(null);
+  showOut(null);
+  rebuildOverlay();
+  refreshAll();
+}
+// 新しく開く前に: 今のモデルがあれば確かめる
+async function confirmReplace() {
+  if (!S.parts.length && !hasSource()) return true;
+  return askConfirm("今のモデルを閉じて開きます。保存していない変更は消えます", "閉じて開く");
+}
+// 3D モデル (サンプルも) を開いた: 左に出して「ひらく」のまま (変換は次の段階で)
+function useSourceModel(model) {
+  CV.model = model;
+  showSource(model);
+  refreshStepper();
+}
+
 // ---------------------------------------------------------------- ファイルをひらく
 // iPhone・iPad (iPadOS は「Mac」と名のるので、指で触れるかでも見分ける)
 function isIOSLike() {
@@ -6092,7 +6137,13 @@ async function openFiles(files) {
   files = [...files];
   if (!files.length) return;
   const ldr = files.find((f) => /\.(ldr|mpd)$/i.test(f.name));
-  if (ldr) return importLdr(ldr);
+  if (ldr) {
+    if (!(await confirmReplace())) return;
+    closeModel();
+    await importLdr(ldr);
+    if (S.parts.length) selectStep("edit");
+    return;
+  }
   if (!files.some((f) => _CV_MODEL_EXTS.includes(_cvExt(f.name)))) {
     // 3D モデルが入っていない (写真を撮った・画像だけ選んだ・ほかの種類のファイル)
     const onlyImages = files.every((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|heic|heif|gif)$/i.test(f.name));
@@ -6101,6 +6152,7 @@ async function openFiles(files) {
       : `このファイルは読めません (${files.map((f) => f.name).join(", ")})。3D モデルのファイル (.glb .gltf .obj .fbx .stl .ply)・Minecraft の .mcstructure・LDraw (.ldr) のどれかを選んでください`, "warn", 10000);
     return;
   }
+  if (!(await confirmReplace())) return;
   try {
     setBusy("3D モデルを読み込んでいます…");
     await nextFrame();
@@ -6116,7 +6168,8 @@ async function openFiles(files) {
       if (mc.blocks > 40000) msg += "。大きいので、変換に時間がかかります。「1 ブロックの大きさ」を「細かさで決める」にして小さくすると速くなります";
       toast(msg, mc.unknown.length || mc.blocks > 40000 ? "warn" : "info", 12000);
     }
-    openConvertDialog(model);
+    closeModel();
+    useSourceModel(model);
   } catch (e) {
     setBusy(null);
     toast(`読み込めませんでした: ${e.message || e}`, "err");
@@ -6160,6 +6213,7 @@ function b64ToBuffer(b64) {
 }
 async function openSample(key, direct = false) {
   const s = SAMPLES[key];
+  if (!direct && !(await confirmReplace())) return false;
   setBusy("サンプルを読み込んでいます…");
   await nextFrame();
   try {
@@ -6172,7 +6226,8 @@ async function openSample(key, direct = false) {
         height: "BRICK", allowed: new Set(BASIC_PARTS), replace: true }, model, true);
       return true;
     }
-    openConvertDialog(model);
+    closeModel();
+    useSourceModel(model);
   } catch (e) {
     setBusy(null);
     toast(`サンプルを読み込めませんでした: ${e.message || e}`, "err");
@@ -6380,7 +6435,11 @@ function wire() {
   if (isIOSLike()) $("file-open").removeAttribute("accept");
   $("btn-open").onclick = $("empty-open").onclick = () => $("file-open").click();
   $("empty-sample").onclick = () => openSample("duck");
-  $("empty-place").onclick = $("btn-freebuild").onclick = () => { selectStep("edit"); setPlacing(true); };
+  $("empty-place").onclick = $("btn-freebuild").onclick = async () => {
+    if (!(await confirmReplace())) return;
+    closeModel();
+    selectStep("edit"); setPlacing(true);
+  };
   $("btn-save").onclick = openExportDialog;
   $("build-warn-go").onclick = () => { selectStep("edit"); checkParts(); };
   for (const b of $$("[data-bmode]")) b.onclick = () => setBuildMode(b.dataset.bmode);
