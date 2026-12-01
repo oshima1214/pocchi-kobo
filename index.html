@@ -107,6 +107,7 @@ button, input, select { font: inherit; color: inherit; }
 .menu-list small { color: var(--muted); display: block; }
 
 /* ---- タイトル画面: 3 秒ほど出して消える (押すとすぐ消える) */
+.step-lead { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--pt-bg); border: 1px solid var(--pt-bd); color: var(--ink); font-weight: 700; font-size: 14px; line-height: 1.6; }
 .splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--sun); color: #16181B; cursor: pointer;
   transition: opacity .4s ease; }
 .splash.out { opacity: 0; pointer-events: none; }
@@ -527,23 +528,11 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
       <div class="panels">
         <!-- 1. ひらく -->
         <section class="panel" id="step-open" data-step-panel>
+          <p class="step-lead">ブロックにしたい 3D モデルか、保存したファイル (.pocchi) を選びます。サンプルや、何もないところから作ることもできます。</p>
           <div class="sec">
             <h3>3D モデルをひらく</h3>
             <p class="hint">ブロックにしたい 3D モデルのファイルを選びます。.glb / .gltf / .obj / .fbx / .stl / .ply と、Minecraft 統合版のストラクチャー (.mcstructure) が読めます。.obj の色や .gltf の外部ファイルは、関係するファイル (.mtl・画像・.bin) も一緒に選んでください。作業台にファイルを落としても読み込めます。</p>
             <button class="btn primary block big" id="btn-open" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>3D モデルをひらく</button>
-          </div>
-          <div class="sec" id="reconv" hidden>
-            <h3>変換しなおす <small class="hint">ファイルをひらき直さずに、設定を変えて作り直せます</small></h3>
-            <div class="readout" id="reconv-now"></div>
-            <button class="btn primary block" id="btn-reconvert-full" type="button">設定を変えて変換しなおす</button>
-            <p class="hint">変換の画面がプレビュー付きで開きます。今の設定から始まります。</p>
-            <details class="quick">
-              <summary>細かさだけすぐ変える</summary>
-              <div id="reconv-res"></div>
-              <label class="check"><input type="checkbox" id="reconv-bu"><span>下から積めるパーツだけにする</span></label>
-              <button class="btn dark block" id="btn-reconvert" type="button">この細かさで作り直す</button>
-            </details>
-            <label class="check"><input type="checkbox" id="opt-source"><span>元のモデルを重ねて表示</span></label>
           </div>
           <div class="sec">
             <h3>サンプルで試す</h3>
@@ -554,11 +543,16 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
             <p class="hint">3D モデルを使わずに、部品を選んで基礎板の上に置いていきます。</p>
             <button class="btn block" id="btn-freebuild" type="button">部品を置いて自由に作る →</button>
           </div>
-          <p class="skip" id="skip-edit-row" hidden><button class="btn link" id="btn-skip-edit" type="button">編集せずに部品をそろえる →</button></p>
         </section>
 
-        <!-- 2. 編集 -->
+        <!-- 2. 変換 -->
+        <section class="panel" id="step-convert" data-step-panel hidden>
+          <p class="step-lead">3D モデルをレゴのブロックに置き換えます。大きさや使う部品を決めて「確定」を押してください。</p>
+        </section>
+
+        <!-- 3. 編集 -->
         <section class="panel" id="step-edit" data-step-panel hidden>
+          <p class="step-lead">ブロックを足したり、動かしたり、色を変えたりして仕上げます。</p>
           <div class="sec">
             <h3>ほかの道具 <small class="hint">押すと作業台の上に出ます</small></h3>
             <div class="items">
@@ -605,10 +599,14 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
             </div>
             <p class="hint">マウスなら <span class="kbd">Shift+ドラッグ</span> でパーツをつかんで動かせます (Shift+クリックは選択に足す / 外す)。ほかのパーツや基礎板にはめり込みません。</p>
           </div>
+          <div class="sec" id="opt-source-row" hidden>
+            <label class="check"><input type="checkbox" id="opt-source"><span>元のモデルを重ねて表示 <small class="hint">変換する前の 3D モデルを透かして見せる</small></span></label>
+          </div>
         </section>
 
-        <!-- 3. 部品をそろえる -->
+        <!-- 4. 準備 -->
         <section class="panel" id="step-parts" data-step-panel hidden>
+          <p class="step-lead">組み立てに使う部品の一覧です。手元にそろえましょう。</p>
           <div class="sec">
             <h3>大きさ</h3>
             <div class="dims" id="order-size"></div>
@@ -624,8 +622,9 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
           <div class="sec" style="overflow-x:auto"><table class="plist" id="plist"></table></div>
         </section>
 
-        <!-- 4. 組み立てる -->
+        <!-- 5. 組立て -->
         <section class="panel" id="step-build" data-step-panel hidden>
+          <p class="step-lead">1 段ずつ (1 個ずつ) 組み立て方を見ながら、本物のブロックを積みます。</p>
           <div class="build-warn" id="build-warn" hidden role="alert">
             <b>⚠ 組み立てで気になる所があります</b>
             <span id="build-warn-text"></span>
@@ -1896,15 +1895,20 @@ function createMachine(name,{ initial, states, onChange = null }) {
 // ひらく (変換も) → 編集 (飛ばせる) → 部品をそろえる → 組み立てる。保存は流れとは別 (看板の「保存」)
 const STEPS = [
   { id: "open", label: "ひらく", short: "ひらく" },
-  { id: "edit", label: "編集", short: "編集", optional: true },
-  { id: "parts", label: "部品をそろえる", short: "部品" },
-  { id: "build", label: "組み立てる", short: "組立" },
+  { id: "convert", label: "変換", short: "変換" },
+  { id: "edit", label: "編集", short: "編集" },
+  { id: "parts", label: "準備", short: "準備" },
+  { id: "build", label: "組立て", short: "組立" },
 ];
 const STEP_IDS = STEPS.map((s) => s.id);
+// 元の 3D モデルがあるか (変換できるか)
+function hasSource() { return !!(CV.model || S.sources.size); }
+const stepCtx = () => ({ parts: S.parts.length, source: hasSource() });
 const LEGACY_TABS = { build: "edit", order: "build", convert: "open", list: "parts" };
-// ブロックが 0 個のとき押せるのは「ひらく」と「編集」(自由に作る) だけ
-function stepEnabled(id, { parts }) {
+// 「ひらく」「編集」(自由に作る) はいつも、「変換」は元の 3D モデルがあるとき、「準備」「組立て」はブロックがあるとき
+function stepEnabled(id, { parts, source = false }) {
   if (!STEP_IDS.includes(id)) return false;
+  if (id === "convert") return !!source;
   return id === "open" || id === "edit" || parts > 0;
 }
 function nextStep(id) { const i = STEP_IDS.indexOf(id); return i >= 0 && i < STEP_IDS.length - 1 ? STEP_IDS[i + 1] : null; }
@@ -1914,7 +1918,7 @@ function prevStep(id) { const i = STEP_IDS.indexOf(id); return i > 0 ? STEP_IDS[
 function stepFromSaved(saved, hasParts, legacy = false) {
   if (!hasParts) return "open";
   const id = legacy ? LEGACY_TABS[saved] : STEP_IDS.includes(saved) ? saved : null;
-  return id && stepEnabled(id, { parts: 1 }) ? id : "open";
+  return id && stepEnabled(id, { parts: 1, source: hasSource() }) ? id : "open";
 }
 // n 段目 (1 始まり) のパーツを「部品 + 色」でまとめる。数の多い順、同じ数なら部品名順
 function layerBom(seq, levels, n) {
@@ -5255,9 +5259,8 @@ function refreshAll() {
   refreshView(); refreshStatus(); refreshOrder(); refreshConvert(); scheduleList();
   $("btn-undo2").disabled = !undoStack.length;
   $("btn-redo2").disabled = !redoStack.length;
-  $("skip-edit-row").hidden = !S.parts.length;
   // パーツが 0 個になったら、押せなくなった段階からは「ひらく」へ戻る
-  if (S.step && !stepEnabled(S.step, { parts: S.parts.length })) selectStep("open");
+  if (S.step && !stepEnabled(S.step, stepCtx())) selectStep("open");
   else if (S.step) refreshStepper();
 }
 function refreshStatus() {
@@ -5964,30 +5967,9 @@ function convertedGroup() {  // 作り直しの対象: 選択中のパーツの�
   const names = [...S.groups.keys()].filter((n) => S.parts.some((p) => p.group === n));
   return names.length ? names[names.length - 1] : null;
 }
-let _reconvRes = null;
 function refreshConvert() {
-  const name = convertedGroup();
-  $("reconv").hidden = !name;
-  if (!name) return;
-  const conf = S.groups.get(name).conf;
-  const n = S.parts.filter((p) => p.group === name).length;
-  const ro = $("reconv-now");
-  ro.textContent = "";
-  const b = document.createElement("b"); b.textContent = name;
-  const s = document.createElement("span");
-  s.textContent = `いま ${conf.scaleMode === "SIZE" ? conf.size + " ポッチ" : "Minecraft のブロック単位"}・${n} パーツ${conf.bottomUpOnly ? "・下から積めるパーツだけ" : ""}`;
-  ro.append(b, s);
-  if (!S.sources.has(name)) {
-    const w = document.createElement("span"); w.className = "warn";
-    w.textContent = _restoring ? "元のモデルを読み込んでいます…"
-      : "元のモデルがこのブラウザに残っていないので作り直せません。同じファイルをもう一度ひらいて変換してください";
-    ro.append(w);
-  }
-  if (!_reconvRes) _reconvRes = resolutionWidget($("reconv-res"), () => S.convSize, (v) => { S.convSize = v; }, "rc");
-  else _reconvRes();
-  $("reconv-bu").checked = S.convBottomUp;
-  $("btn-reconvert").disabled = $("btn-reconvert-full").disabled = !S.sources.has(name);
   $("opt-source").checked = S.showSource;
+  $("opt-source-row").hidden = !S.sources.size;
 }
 async function reconvert() {  // 変換タブの「細かさだけすぐ変える」
   const name = convertedGroup();
@@ -6284,7 +6266,7 @@ function buildStepbar() {
 }
 // 段階バーのボタンを押せるか・今どこか、「次へ / 戻る」の文字を今の状態に合わせる
 function refreshStepper() {
-  const ctx = { parts: S.parts.length };
+  const ctx = stepCtx();
   for (const b of $$("#stepbar button[data-step]")) {
     b.disabled = !stepEnabled(b.dataset.step, ctx);
     if (b.dataset.step === S.step) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
@@ -6317,7 +6299,7 @@ function onEnterStep(to) {
   }
 }
 function selectStep(id) {
-  if (!stepEnabled(id, { parts: S.parts.length })) return;
+  if (!stepEnabled(id, stepCtx())) return;
   const from = S.step;
   if (from && from !== id) onLeaveStep(from, id);
   for (const sec of $$("[data-step-panel]")) sec.hidden = sec.id !== "step-" + id;
@@ -6364,7 +6346,6 @@ function wire() {
   new ResizeObserver(() => document.documentElement.style.setProperty("--arbar-h", $("arbar").offsetHeight + "px")).observe($("arbar"));
   $("bb-prev").onclick = buildPrev;
   $("bb-next").onclick = buildNext;
-  $("btn-skip-edit").onclick = () => selectStep("parts");
   $("file-open").onchange = (e) => { openFiles(e.target.files); e.target.value = ""; };
   // サンプル
   for (const [key, smp] of Object.entries(SAMPLES)) {
@@ -6444,10 +6425,7 @@ function wire() {
   // 組み立て順
   $("btn-export-layers").onclick = () => { $("dlg-export").close(); exportLayers(); };
   // 変換
-  $("reconv-bu").onchange = (e) => { S.convBottomUp = e.target.checked; };
   $("opt-source").onchange = (e) => { S.showSource = e.target.checked; rebuildOverlay(); refreshHud(); };
-  $("btn-reconvert").onclick = reconvert;
-  $("btn-reconvert-full").onclick = openReconvertDialog;
   // 部品表
   $("btn-csv").onclick = () => {
     if (!S.parts.length) return toast("パーツがありません", "warn");
