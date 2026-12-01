@@ -1,6 +1,6 @@
 # デジタルレゴブロック (非公式のファンツール)
 
-ブラウザで動くブロック工作アプリです。3D モデル (.glb / .gltf / .obj / .fbx / .stl / .ply) をブロックに変換し、
+ブラウザで動くブロック工作アプリです。3D モデル (.glb / .gltf / .obj / .fbx / .stl / .ply) や Minecraft 統合版のストラクチャー (.mcstructure) をブロックに変換し、
 組み立て順に 1 段ずつ・1 個ずつ見たり、LDraw (.ldr) や部品表に書き出したりできます。
 
 **使う: https://oshima1214.github.io/pocchi-kobo/**

@@ -529,7 +529,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <section class="panel" id="step-open" data-step-panel>
           <div class="sec">
             <h3>3D モデルをひらく</h3>
-            <p class="hint">ブロックにしたい 3D モデルのファイルを選びます。.glb / .gltf / .obj / .fbx / .stl / .ply が読めます。.obj の色や .gltf の外部ファイルは、関係するファイル (.mtl・画像・.bin) も一緒に選んでください。作業台にファイルを落としても読み込めます。</p>
+            <p class="hint">ブロックにしたい 3D モデルのファイルを選びます。.glb / .gltf / .obj / .fbx / .stl / .ply と、Minecraft 統合版のストラクチャー (.mcstructure) が読めます。.obj の色や .gltf の外部ファイルは、関係するファイル (.mtl・画像・.bin) も一緒に選んでください。作業台にファイルを落としても読み込めます。</p>
             <button class="btn primary block big" id="btn-open" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>3D モデルをひらく</button>
           </div>
           <div class="sec" id="reconv" hidden>
@@ -820,6 +820,12 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
       <p class="note" id="cv-file"></p>
       <div class="box">
         <h4>大きさ</h4>
+        <div class="row" id="cv-mc-row" hidden><label class="lbl" for="cv-mc-scale">1 ブロックの大きさ</label>
+          <select class="input grow" id="cv-mc-scale">
+            <option value="BLOCK_SMALL">1 ポッチ・ブリック 1 個の高さ (ほぼ立方体)</option>
+            <option value="BLOCK">2×2 ポッチ・プレート 5 枚の高さ (より立方体。部品は約 8 倍)</option>
+            <option value="SIZE">細かさで決める (一番長い辺のポッチ数)</option>
+          </select></div>
         <div id="cv-res"></div>
         <p class="dims" id="cv-dims"></p>
       </div>
@@ -931,7 +937,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
   </form>
 </dialog>
 
-<input type="file" id="file-open" multiple accept=".ldr,.mpd,.glb,.gltf,.obj,.mtl,.fbx,.stl,.ply,.bin,.png,.jpg,.jpeg,.webp" hidden>
+<input type="file" id="file-open" multiple accept=".ldr,.mpd,.glb,.gltf,.obj,.mtl,.fbx,.stl,.ply,.mcstructure,.bin,.png,.jpg,.jpeg,.webp" hidden>
 <input type="file" id="file-ldraw" webkitdirectory hidden>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -2017,7 +2023,7 @@ const _CV_EDGE_PULL = 0.03; // 色を読む位置を三角形の中心へ寄せ�
 const _CV_MAX_STEPS = 600;  // 1 つの三角形を何分割まで細かくするか
 const _CV_BLOCK_SCALES = { BLOCK: [40, 40, 40], BLOCK_SMALL: [20, 20, 24] };
 const _CV_LAYER_HEIGHTS = { MIXED: PLATE_H, PLATE: PLATE_H, BRICK: BRICK_H };
-const _CV_MODEL_EXTS = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".ply"];
+const _CV_MODEL_EXTS = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".ply", ".mcstructure"];
 const _CV_ZUP = new Set([".stl", ".ply"]);  // Blender が向きを変えずに読み込む種類
 
 // ---------------------------------------------------------------- 読み込み
@@ -2065,7 +2071,164 @@ function _cvGrey(mat) {  // Blender が材質なしで読み込むときの色 (
   return mat;
 }
 
+// ---------------------------------------------------------------- Minecraft 統合版のストラクチャー (.mcstructure)
+// 中身は NBT (リトルエンディアン、ふつうは圧縮なし)。size: [x, y, z]、structure.block_indices[0]: マスごとの番号
+// (x → y → z の順に並び、z がいちばん細かい。-1 = 何もない)、structure.palette.default.block_palette: [{name, states}]。
+// ブロックを色つきの立方体の集まり (three の Group) にして、ふつうの 3D モデルと同じ変換に渡す。
+function readNbtLE(buf) {
+  const dv = new DataView(buf), td = new TextDecoder();
+  let o = 0;
+  const str = () => { const n = dv.getUint16(o, true); o += 2; const t = td.decode(new Uint8Array(buf, o, n)); o += n; return t; };
+  const arr = (n, size, get) => { const a = new Array(n); for (let i = 0; i < n; i++) { a[i] = get(o); o += size; } return a; };
+  const val = (type) => {
+    switch (type) {
+      case 1: return dv.getInt8(o++);
+      case 2: { const v = dv.getInt16(o, true); o += 2; return v; }
+      case 3: { const v = dv.getInt32(o, true); o += 4; return v; }
+      case 4: { const v = Number(dv.getBigInt64(o, true)); o += 8; return v; }
+      case 5: { const v = dv.getFloat32(o, true); o += 4; return v; }
+      case 6: { const v = dv.getFloat64(o, true); o += 8; return v; }
+      case 7: { const n = dv.getInt32(o, true); o += 4; const v = new Int8Array(buf.slice(o, o + n)); o += n; return v; }
+      case 8: return str();
+      case 9: { const t = dv.getUint8(o++), n = dv.getInt32(o, true); o += 4; const a = new Array(Math.max(0, n)); for (let i = 0; i < n; i++) a[i] = val(t); return a; }
+      case 10: { const c = {}; for (;;) { const t = dv.getUint8(o++); if (t === 0) return c; const k = str(); c[k] = val(t); } }
+      case 11: { const n = dv.getInt32(o, true); o += 4; return Int32Array.from(arr(n, 4, (p) => dv.getInt32(p, true))); }
+      case 12: { const n = dv.getInt32(o, true); o += 4; return arr(n, 8, (p) => Number(dv.getBigInt64(p, true))); }
+      default: throw new Error("NBT の読めない種類 " + type);
+    }
+  };
+  const t = dv.getUint8(o++);
+  if (t !== 10) throw new Error("Minecraft のストラクチャーではないようです");
+  str();
+  return val(10);
+}
+async function _mcBuffer(data) {  // gzip で圧縮されていたらほどく
+  const u = new Uint8Array(data);
+  if (u[0] === 0x1f && u[1] === 0x8b && typeof DecompressionStream !== "undefined") {
+    return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  }
+  return data;
+}
+// 16 色 (羊毛・コンクリートなどの名前に入る色)
+const MC_DYES = {
+  white: [0xe9ecec, 0xcfd5d6, 0xd1b2a1], orange: [0xf07613, 0xe06100, 0xa15325], magenta: [0xbd44b3, 0xa9309f, 0x95576c],
+  light_blue: [0x3aafd9, 0x2389c6, 0x706c8a], yellow: [0xf8c527, 0xf0af15, 0xba8523], lime: [0x70b919, 0x5ea818, 0x677534],
+  pink: [0xed8dac, 0xd5658e, 0xa14e4e], gray: [0x3e4447, 0x36393d, 0x392a23], light_gray: [0x8e8e86, 0x7d7d73, 0x876a61],
+  cyan: [0x158991, 0x157788, 0x565b5b], purple: [0x792aac, 0x64209c, 0x764656], blue: [0x35399d, 0x2c2e8f, 0x4a3b5b],
+  brown: [0x724728, 0x603b1f, 0x4d3323], green: [0x546d1b, 0x495b24, 0x4b522a], red: [0xa12722, 0x8e2020, 0x8f3d2e],
+  black: [0x141519, 0x080a0f, 0x251610],
+};
+const MC_DYE_ALIAS = { silver: "light_gray" };
+// 木の種類: [板, 樹皮 (原木の横)]
+const MC_WOODS = {
+  oak: [0xa2834f, 0x6d5532], spruce: [0x735531, 0x3a2611], birch: [0xc0af79, 0xd8d7d2], jungle: [0xa07351, 0x55441a],
+  acacia: [0xa85a32, 0x676157], dark_oak: [0x42291a, 0x3c2e1a], mangrove: [0x773631, 0x544231], cherry: [0xe3b3ad, 0x371c26],
+  bamboo: [0xc4af52, 0x7f8c32], crimson: [0x65324a, 0x5c1a1e], warped: [0x2b6963, 0x3a3b4e], pale_oak: [0xe3d9d6, 0x5e5653],
+};
+// 名前の一部 → 色 (上から順に見る)
+const MC_COLORS = [
+  ["grass_block|grass_path|dirt_with_roots", 0x6f9a3e], ["moss", 0x596d2b], ["leaves", 0x4a7a2a], ["azalea", 0x5f7d2e],
+  ["coarse_dirt|rooted_dirt|dirt|farmland", 0x866043], ["podzol", 0x5c3f18], ["mycelium", 0x6f6265], ["mud_bricks", 0x8a6b4f], ["mud", 0x3c3837],
+  ["red_sandstone|red_sand", 0xbe6621], ["sandstone|sand", 0xdbd3a0], ["gravel", 0x837f7e], ["clay", 0xa0a6b3],
+  ["snow|powder_snow", 0xf3fafa], ["blue_ice", 0x74a8fd], ["packed_ice|ice", 0x8db4fa],
+  ["deepslate", 0x505053], ["blackstone", 0x2a2328], ["basalt", 0x515155], ["tuff", 0x6c6d66], ["calcite", 0xdedfdb],
+  ["mossy_cobblestone|mossy_stone", 0x6e7a5e], ["cobblestone|cobbled", 0x7f7f7f], ["smooth_stone", 0x9e9e9e], ["stone_brick|stonebrick", 0x7a7a7a],
+  ["andesite", 0x888889], ["diorite", 0xbdbcbd], ["granite", 0x956755], ["dripstone", 0x86695c],
+  ["obsidian", 0x0f0b19], ["netherrack", 0x612626], ["red_nether_brick", 0x450709], ["nether_brick", 0x2c1519], ["nether_wart_block", 0x730303],
+  ["soul_sand|soul_soil", 0x513e32], ["glowstone|shroomlight", 0xdcb06a], ["magma", 0x8e3f1f], ["crying_obsidian", 0x200a3c],
+  ["quartz", 0xebe5de], ["prismarine_bricks", 0x63ac9e], ["dark_prismarine", 0x335b4b], ["prismarine", 0x63a29a], ["sea_lantern", 0xacc8be],
+  ["end_stone", 0xdbde9e], ["purpur", 0xa97ea9], ["end_bricks", 0xdae0a2],
+  ["brick", 0x966153], ["bookshelf", 0x6b5a39], ["hay", 0xa68b0c], ["carved_pumpkin|lit_pumpkin|pumpkin", 0xc67417], ["melon", 0x6f9123],
+  ["gold", 0xf6d03d], ["iron", 0xdcdcdc], ["diamond", 0x62ede4], ["emerald", 0x2acb57], ["lapis", 0x1e43a0], ["redstone", 0xaf1805],
+  ["coal", 0x101010], ["netherite", 0x433d40], ["amethyst", 0x8562bf], ["raw_copper", 0x9a6a4f], ["raw_iron", 0xa6876b], ["raw_gold", 0xdda92e],
+  ["oxidized", 0x52a284], ["weathered", 0x6c996e], ["exposed", 0xa17e68], ["copper", 0xc06c50],
+  ["glass", 0xdbeef0], ["cactus", 0x5d8a2f], ["slime", 0x6fc05b], ["honey", 0xf2a61f], ["sponge", 0xc4bf4b], ["bone_block", 0xe2ddc9], ["dried_kelp", 0x37402b],
+  ["crafting_table|cartography|fletching|smithing|loom|barrel|composter|beehive|bee_nest|chest|lectern|note_block|jukebox|scaffolding", 0x87643d],
+  ["furnace|smoker|dispenser|dropper|observer|piston|stonecutter", 0x6e6e6e], ["anvil|cauldron|hopper|iron_bars|chain", 0x444444],
+  ["tnt", 0xdb441a], ["target", 0xe2aa9e], ["sculk", 0x0c1e24], ["ochre_froglight", 0xf5e9b5], ["verdant_froglight", 0xd4ead0], ["pearlescent_froglight", 0xf0e1e9],
+  ["stone", 0x7d7d7d],
+].map(([k, c]) => [new RegExp(k), c]);
+// 置かないもの (小物・液体・見えないもの)
+const MC_SKIP = /^(air|cave_air|void_air|structure_void|barrier|light_block|light|water|flowing_water|lava|flowing_lava|bubble_column|fire|soul_fire|portal|end_portal|end_gateway)$|torch|^(soul_)?lantern$|flower|tulip|poppy|dandelion|orchid|allium|bluet|daisy|cornflower|lily|rose|lilac|peony|sunflower|tallgrass|short_grass|tall_grass|fern|sapling|seagrass|kelp$|vine|lichen|mushroom$|fungus$|roots$|sprouts|bush|dead_bush|sugar_cane|reeds|cactus_flower|wheat|carrots|potatoes|beetroot|sweet_berry|cocoa|nether_wart$|rail|button|lever|pressure_plate|tripwire|redstone_wire|repeater|comparator|redstone_torch|ladder|sign|banner|carpet|moss_carpet|snow_layer|frame|painting|item_frame|skull|head|candle|flower_pot|bed$|_bed$|door|trapdoor|cobweb|web$|spore_blossom|hanging_roots|pointed_dripstone|amethyst_cluster|_bud$|pickle|egg$|coral(?!_block)|conduit|end_rod|lightning_rod|chain$|string|glow_lichen|pink_petals|leaf_litter|wildflowers|firefly_bush/;
+// ブロック → { color, shape: "full" | "bottom" | "top" } (null = 置かない)
+function mcBlockInfo(fullName, states = {}) {
+  const name = fullName.replace(/^minecraft:/, "");
+  if (MC_SKIP.test(name)) return null;
+  let shape = "full";
+  if (/slab/.test(name) && !/double/.test(name)) {
+    const half = states["minecraft:vertical_half"] ?? (states.top_slot_bit ? "top" : "bottom");
+    shape = half === "top" ? "top" : "bottom";
+  }
+  // 色: 名前の中の色 (古い形式は states.color)
+  const dyeKey = Object.keys(MC_DYES).sort((a, b) => b.length - a.length).find((d) => new RegExp(`(^|_)${d}_`).test(name + "_"))
+    || MC_DYE_ALIAS[states.color] || (states.color in MC_DYES ? states.color : null);
+  if (dyeKey && /wool|concrete|terracotta|hardened_clay|glass|shulker|candle|carpet|bed|banner|glazed/.test(name)) {
+    const [bright, concrete, terra] = MC_DYES[dyeKey];
+    return { color: /terracotta|hardened_clay/.test(name) && !/glazed/.test(name) ? terra : /concrete(?!_powder)/.test(name) ? concrete : bright, shape };
+  }
+  if (/^(hardened_clay|terracotta)$/.test(name)) return { color: 0x985e43, shape };
+  // 木: 名前の木の種類 (古い形式は states.wood_type など)
+  const wood = Object.keys(MC_WOODS).sort((a, b) => b.length - a.length).find((w) => name.startsWith(w + "_") || name.includes("_" + w + "_"))
+    || states.wood_type || states.old_log_type || states.new_log_type;
+  if (wood && MC_WOODS[wood] && /planks|log|wood|stem|hyphae|stairs|slab|fence|wall|mosaic|block/.test(name) && !/leaves/.test(name)) {
+    const [planks, bark] = MC_WOODS[wood];
+    return { color: /stripped/.test(name) ? planks : /log|wood|stem|hyphae/.test(name) ? bark : planks, shape };
+  }
+  if (/^(planks|wooden_slab|double_wooden_slab|fence)$/.test(name)) return { color: MC_WOODS.oak[0], shape };
+  if (/^(log|log2|wood)$/.test(name)) return { color: MC_WOODS.oak[1], shape };
+  for (const [re, c] of MC_COLORS) if (re.test(name)) return { color: c, shape };
+  return { color: 0x8f8f8f, shape, unknown: true };
+}
+// .mcstructure → three の Group (Y が上・1 ブロック = 1)。外から見える面だけ作る
+async function mcStructureToModel(data) {
+  const nbt = readNbtLE(await _mcBuffer(data));
+  const size = nbt.size, st = nbt.structure;
+  if (!size || !st || !st.block_indices) throw new Error("Minecraft のストラクチャーではないようです (.mcstructure)");
+  const [sx, sy, sz] = size;
+  const idx = st.block_indices[0];
+  const palette = (((st.palette || {}).default || {}).block_palette) || [];
+  const infos = palette.map((b) => mcBlockInfo(b.name || "", b.states || {}));
+  const unknown = new Set(palette.filter((b, i) => infos[i] && infos[i].unknown).map((b) => b.name.replace(/^minecraft:/, "")));
+  const at = (x, y, z) => (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) ? null : infos[idx[(x * sy + y) * sz + z]] || null;
+  // 隣が全部埋まったブロックのそのまま隠れる面は作らない
+  const solid = (x, y, z) => { const b = at(x, y, z); return !!b && b.shape === "full"; };
+  const byColor = new Map();
+  let count = 0;
+  const FACES = [  // [向き, 4 つの角 (0〜1 の立方体)]
+    [[1, 0, 0], [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]], [[-1, 0, 0], [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]]],
+    [[0, 1, 0], [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]]], [[0, -1, 0], [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]]],
+    [[0, 0, 1], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]], [[0, 0, -1], [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]]],
+  ];
+  for (let x = 0; x < sx; x++) for (let y = 0; y < sy; y++) for (let z = 0; z < sz; z++) {
+    const b = at(x, y, z);
+    if (!b) continue;
+    count++;
+    const y0 = b.shape === "top" ? 0.5 : 0, y1 = b.shape === "bottom" ? 0.5 : 1;
+    let arr = byColor.get(b.color);
+    if (!arr) byColor.set(b.color, arr = []);
+    for (const [[dx, dy, dz], quad] of FACES) {
+      if (b.shape === "full" && solid(x + dx, y + dy, z + dz)) continue;
+      const pts = quad.map(([qx, qy, qz]) => [x + qx, y + (qy ? y1 : y0), z + qz]);
+      arr.push(...pts[0], ...pts[1], ...pts[2], ...pts[0], ...pts[2], ...pts[3]);
+    }
+  }
+  if (!count) throw new Error("ストラクチャーの中にブロックがありません");
+  const root = new THREE.Group();
+  for (const [color, arr] of byColor) {
+    if (!arr.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
+    g.computeVertexNormals();
+    root.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(color) })));
+  }
+  root.position.set(-sx / 2, 0, -sz / 2);
+  root.userData.mc = { size: [sx, sy, sz], blocks: count, unknown: [...unknown].sort() };
+  root.userData.mcGrid = { size: [sx, sy, sz], idx, infos };  // 変換はこちらを使う (形を測らず、ブロックをそのままマスに)
+  return root;
+}
+
 async function _cvParse(ext, data, name, manager, extra) {
+  if (ext === ".mcstructure") return await mcStructureToModel(data);
   if (ext === ".glb" || ext === ".gltf") {
     const loader = new GLTFLoader(manager);
     const gltf = await new Promise((res, rej) => loader.parse(data, "", res, rej));
@@ -2317,6 +2480,7 @@ function _cvBlockSize(meshes) {  // Minecraft のような立方体の集まり�
 function voxelizeModel(root, ext, opts) {
   const o = Object.assign({ scaleMode: "SIZE", size: 24, hollow: false, basicColors: false, layerH: PLATE_H, keepSupport: false,
     center: true, thin: false, smooth: 0, symmetry: null, shell: 1 }, opts);
+  if (root.userData.mcGrid) return mcVoxelize(root.userData.mcGrid, o);
   const meshes = _cvCollect(root, ext);
   if (!meshes.length) throw new Error("形 (メッシュ) がありません");
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -2543,6 +2707,76 @@ function voxelizeModel(root, ext, opts) {
   info.studs = [nx, ny, nz];
   const frame = { zup: _CV_ZUP.has(ext), lo, ldu, ci, cj, layerH: o.layerH, shift: [shift[0] * STUD, shift[1] * STUD] };
   if (o.symmetry) info.mirror = { axis: o.symmetry === "x" ? 0 : 1, sum: o.symmetry === "x" ? nx - 1 - 2 * ci : ny - 1 - 2 * cj };
+  return { vox, info, frame };
+}
+
+// Minecraft のストラクチャー → マス目。マスの真ん中にあるブロックをそのまま使う (中の部屋は空いたまま)
+//   座標は 3D モデルとして読んだとき (mcStructureToModel) と同じ: 内部の X = Minecraft の x、Y = −z、Z = y (上)
+function mcVoxelize(grid, o) {
+  const { size: [sx, sy, sz], idx, infos } = grid;
+  const lo = [-sx / 2, -sz / 2, 0], extent = [sx, sz, sy];
+  const block = _CV_BLOCK_SCALES[o.scaleMode];
+  const ldu = block ? [...block] : (() => { const k = o.size * STUD / Math.max(...extent); return [k, k, k]; })();
+  const toCell = [ldu[0] / STUD, ldu[1] / STUD, ldu[2] / o.layerH];
+  const dims = [0, 1, 2].map((c) => Math.max(Math.ceil(extent[c] * toCell[c] - 1e-6), 1));
+  const [nx, ny, nz] = dims;
+  const shift = [0, 0, 0];
+  if (!block && o.center) for (const c of [0, 1]) shift[c] = (dims[c] - extent[c] * toCell[c]) / 2;
+  const { codes, nearest } = _cvPalette(o.basicColors);
+  const codeOf = new Map();
+  const colorCode = (info) => {
+    if (!codeOf.has(info.color)) { const c = new THREE.Color(info.color); codeOf.set(info.color, codes[nearest(c.r, c.g, c.b)]); }
+    return codeOf.get(info.color);
+  };
+  const N = nx * ny * nz, cell = new Int32Array(N).fill(-1);  // 色番号 (-1 = 空)
+  const at = (x, y, z) => x * ny * nz + y * nz + z;
+  for (let x = 0; x < nx; x++) {
+    const bx = Math.floor(lo[0] + (x + 0.5 - shift[0]) / toCell[0] + sx / 2);
+    if (bx < 0 || bx >= sx) continue;
+    for (let y = 0; y < ny; y++) {
+      const bz = Math.floor(sz / 2 - (lo[1] + (y + 0.5 - shift[1]) / toCell[1]));
+      if (bz < 0 || bz >= sz) continue;
+      for (let z = 0; z < nz; z++) {
+        const Z = (z + 0.5) / toCell[2], by = Math.floor(Z);
+        if (by < 0 || by >= sy) continue;
+        const info = infos[idx[(bx * sy + by) * sz + bz]];
+        if (!info) continue;
+        const f = Z - by;
+        // ハーフ: 半分の線にかかるマスは入れる (ブリック 1 段 = 1 ブロックのときも、ハーフが消えないように)
+        if ((info.shape === "bottom" && f > 0.5 + 1e-9) || (info.shape === "top" && f < 0.5 - 1e-9)) continue;
+        cell[at(x, y, z)] = colorCode(info);
+      }
+    }
+  }
+  // 中を空ける: まわり 6 マスが全部埋まったマスを抜く (下から積むときは、表面の真下の柱だけ残す)
+  const filled = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz && cell[at(x, y, z)] >= 0;
+  const surface = new Uint8Array(N);
+  let nSurface = 0, nAll = 0;
+  for (let x = 0; x < nx; x++) for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) {
+    const i = at(x, y, z);
+    if (cell[i] < 0) continue;
+    nAll++;
+    if (!filled(x - 1, y, z) || !filled(x + 1, y, z) || !filled(x, y - 1, z) || !filled(x, y + 1, z) || !filled(x, y, z - 1) || !filled(x, y, z + 1)) { surface[i] = 1; nSurface++; }
+  }
+  const info = { surface: nSurface, inside: nAll - nSurface, block: 1 };
+  if (o.hollow) {
+    const keep = new Uint8Array(N);
+    let kept = 0;
+    if (o.keepSupport) for (let x = 0; x < nx; x++) for (let y = 0; y < ny; y++) for (let z = nz - 2; z >= 0; z--) {
+      const i = at(x, y, z);
+      if (cell[i] >= 0 && !surface[i] && (surface[i + 1] || keep[i + 1])) { keep[i] = 1; kept++; }
+    }
+    for (let i = 0; i < N; i++) if (cell[i] >= 0 && !surface[i] && !keep[i]) cell[i] = -1;
+    if (o.keepSupport) { info.inside_total = info.inside; info.inside = info.support_inside = kept; } else info.inside = 0;
+  }
+  const ci = Math.floor(nx / 2), cj = Math.floor(ny / 2);
+  const vox = new Map();
+  for (let x = 0; x < nx; x++) for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) {
+    const v = cell[at(x, y, z)];
+    if (v >= 0) vox.set(`${x - ci},${y - cj},${z}`, v);
+  }
+  info.studs = [nx, ny, nz];
+  const frame = { zup: false, lo, ldu, ci, cj, layerH: o.layerH, shift: [shift[0] * STUD, shift[1] * STUD] };
   return { vox, info, frame };
 }
 
@@ -5321,7 +5555,18 @@ function resolutionWidget(root, get, set, idBase) {
 }
 
 // ---------------------------------------------------------------- 3D モデルの変換
-const CV = { model: null, size: 24, updateRes: null };
+const CV = { model: null, size: 24, updateRes: null, scaleMode: "BLOCK_SMALL" };  // scaleMode: Minecraft のストラクチャーのときだけ使う
+const isMcModel = (m) => !!m && m.ext === ".mcstructure";
+function syncMcScale() {
+  const mc = isMcModel(CV.model);
+  $("cv-mc-row").hidden = !mc;
+  $("cv-mc-scale").value = CV.scaleMode;
+  $("cv-res").hidden = mc && CV.scaleMode !== "SIZE";
+  // 左右をそろえる・なめらかにするは、ブロックをそのまま使う Minecraft では使わない
+  $("cv-sym").closest("label").hidden = mc;
+  $("cv-smooth").closest(".row").hidden = mc;
+  if (mc) $("cv-sym-axis").hidden = true;
+}
 // 基本の部品: ブリック 1x1・1x2・1x3・1x4・1x6・1x8・2x2・2x3・2x4・2x6・2x8 (高さはブリックにそろえる)
 const BASIC_PARTS = ["3005.dat", "3004.dat", "3622.dat", "3010.dat", "3009.dat", "3008.dat",
   "3003.dat", "3002.dat", "3001.dat", "2456.dat", "3007.dat"];
@@ -5332,6 +5577,7 @@ const PART_PRESETS = [
 ];
 function buildConvertDialog() {
   CV.updateRes = resolutionWidget($("cv-res"), () => CV.size, (v) => { CV.size = v; schedulePreview(); }, "cv");
+  $("cv-mc-scale").onchange = (e) => { CV.scaleMode = e.target.value; syncMcScale(); schedulePreview(); };
   const box = $("cv-parts");
   box.textContent = "";
   for (const [height, label] of [[PLATE_H, "プレート"], [BRICK_H, "ブリック"]]) {
@@ -5412,6 +5658,7 @@ function openConvertDialog(model, group = null) {
   $("cv-file").textContent = group ? `${group} (${model.name}${model.ext}) を、今の設定から作り直します。`
     : `${model.name}${model.ext} をブロックに置き換えます。`;
   CV.updateRes();
+  syncMcScale();
   refreshReplaceWarn();
   $("dlg-convert").returnValue = "";
   $("dlg-convert").showModal();
@@ -5503,12 +5750,12 @@ function showPreviewModel(model) {
     $("cv-sym-hint").textContent = sym.axis
       ? `このモデルは${side[sym.axis]}が同じ形と判定しました (一致 ${pct(sym[sym.axis])}%)`
       : `左右対称ではないと判定しました (左右 ${pct(sym.x)}% / 手前と奥 ${pct(sym.y)}%)`;
-    if (!CV.group) {
+    if (!CV.group && !isMcModel(model)) {
       $("cv-sym").checked = !!sym.axis;
       $("cv-sym-axis").value = sym.axis || "y";
     }
   } catch (e) { $("cv-sym-hint").textContent = "形と部品の並べ方を鏡写しにする"; }
-  $("cv-sym-axis").hidden = !$("cv-sym").checked;
+  $("cv-sym-axis").hidden = !$("cv-sym").checked || isMcModel(model);
   PV.result = null;
   PV.last = null;
   $("pv-delta").textContent = "";
@@ -5630,9 +5877,10 @@ function convertOptions() {
   const height = unify ? $("cv-unify-to").value : "MIXED";
   const allowed = new Set($$("#cv-parts input[data-part]").filter((c) => c.checked).map((c) => c.dataset.part));
   return {
-    scaleMode: "SIZE", size: CV.size, hollow: $("cv-hollow").checked, basicColors: $("cv-basic").checked,
+    scaleMode: isMcModel(CV.model) ? CV.scaleMode : "SIZE", size: CV.size, hollow: $("cv-hollow").checked, basicColors: $("cv-basic").checked,
     keepSource: true, bottomUpOnly: $("cv-bu").checked, height, replace: true,
-    symmetry: $("cv-sym").checked ? $("cv-sym-axis").value : null, smooth: Number($("cv-smooth").value), thin: false,
+    symmetry: $("cv-sym").checked && !isMcModel(CV.model) ? $("cv-sym-axis").value : null,
+    smooth: isMcModel(CV.model) ? 0 : Number($("cv-smooth").value), thin: false,
     allowed: allowed.size === CONVERT_PARTS.length ? null : allowed,
   };
 }
@@ -5774,7 +6022,7 @@ async function reconvertGroup(name, opts, ready = null) {
     rebuildOverlay();
     refreshConvert();
     const [kind, msg] = convertReport(S.parts.filter((p) => p.group === name), res.info);
-    toast(msg.replace("変換しました", `作り直しました (一番長い辺 ${opts.size} ポッチ)`), kind, 12000);
+    toast(msg.replace("変換しました", opts.scaleMode && opts.scaleMode !== "SIZE" ? "作り直しました" : `作り直しました (一番長い辺 ${opts.size} ポッチ)`), kind, 12000);
   } catch (e) {
     console.error(e);
     toast(`作り直せませんでした: ${e.message || e}`, "err");
@@ -5787,6 +6035,7 @@ function openReconvertDialog() {
   if (!src) return toast("元のモデルが残っていません。もう一度ひらいて変換してください", "err");
   const conf = S.groups.get(name).conf;
   CV.size = conf.scaleMode === "SIZE" ? conf.size : S.convSize;
+  if (conf.scaleMode && conf.scaleMode !== "SIZE") CV.scaleMode = conf.scaleMode;
   $("cv-hollow").checked = !!conf.hollow;
   $("cv-basic").checked = !!conf.basicColors;
   $("cv-bu").checked = !!conf.bottomUpOnly;
@@ -5816,8 +6065,8 @@ async function openFiles(files) {
     // 3D モデルが入っていない (写真を撮った・画像だけ選んだ・ほかの種類のファイル)
     const onlyImages = files.every((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|heic|heif|gif)$/i.test(f.name));
     toast(onlyImages
-      ? "写真や画像からは作れません。3D モデルのファイル (.glb .gltf .obj .fbx .stl .ply) か LDraw (.ldr) を選んでください。ためすなら「サンプル」からどうぞ"
-      : `このファイルは読めません (${files.map((f) => f.name).join(", ")})。3D モデルのファイル (.glb .gltf .obj .fbx .stl .ply) か LDraw (.ldr) を選んでください`, "warn", 10000);
+      ? "写真や画像からは作れません。3D モデルのファイル (.glb .gltf .obj .fbx .stl .ply)・Minecraft の .mcstructure・LDraw (.ldr) のどれかを選んでください。ためすなら「サンプル」からどうぞ"
+      : `このファイルは読めません (${files.map((f) => f.name).join(", ")})。3D モデルのファイル (.glb .gltf .obj .fbx .stl .ply)・Minecraft の .mcstructure・LDraw (.ldr) のどれかを選んでください`, "warn", 10000);
     return;
   }
   try {
@@ -5828,6 +6077,13 @@ async function openFiles(files) {
     const total = files.reduce((n, f) => n + f.size, 0);
     if (total < 60 * 1024 * 1024) model.files = await Promise.all(files.map(async (f) => ({ name: f.name, buffer: await f.arrayBuffer() })));
     setBusy(null);
+    const mc = model.root.userData.mc;
+    if (mc) {
+      let msg = `Minecraft のストラクチャー: ${mc.size.join("×")} ブロック (置かれたブロック ${mc.blocks} 個)。草花・松明・ドアなどの小物は飛ばしました`;
+      if (mc.unknown.length) msg += `。色が分からないブロック ${mc.unknown.length} 種類は灰色にしました (${mc.unknown.slice(0, 5).join(", ")}${mc.unknown.length > 5 ? " など" : ""})`;
+      if (mc.blocks > 40000) msg += "。大きいので、変換に時間がかかります。「1 ブロックの大きさ」を「細かさで決める」にして小さくすると速くなります";
+      toast(msg, mc.unknown.length || mc.blocks > 40000 ? "warn" : "info", 12000);
+    }
     openConvertDialog(model);
   } catch (e) {
     setBusy(null);
