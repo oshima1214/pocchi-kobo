@@ -5620,11 +5620,24 @@ function openReconvertDialog() {
 }
 
 // ---------------------------------------------------------------- ファイルをひらく
+// iPhone・iPad (iPadOS は「Mac」と名のるので、指で触れるかでも見分ける)
+function isIOSLike() {
+  const ua = navigator.userAgent || "";
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
 async function openFiles(files) {
   files = [...files];
   if (!files.length) return;
   const ldr = files.find((f) => /\.(ldr|mpd)$/i.test(f.name));
   if (ldr) return importLdr(ldr);
+  if (!files.some((f) => _CV_MODEL_EXTS.includes(_cvExt(f.name)))) {
+    // 3D モデルが入っていない (写真を撮った・画像だけ選んだ・ほかの種類のファイル)
+    const onlyImages = files.every((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|heic|heif|gif)$/i.test(f.name));
+    toast(onlyImages
+      ? "写真や画像からは作れません。3D モデルのファイル (.glb .gltf .obj .fbx .stl .ply) か LDraw (.ldr) を選んでください。ためすなら「サンプル」からどうぞ"
+      : `このファイルは読めません (${files.map((f) => f.name).join(", ")})。3D モデルのファイル (.glb .gltf .obj .fbx .stl .ply) か LDraw (.ldr) を選んでください`, "warn", 10000);
+    return;
+  }
   try {
     setBusy("3D モデルを読み込んでいます…");
     await nextFrame();
@@ -5891,6 +5904,9 @@ function wire() {
   buildStepbar();
   $("step-prev").onclick = () => { const p = prevStep(S.step); if (p) selectStep(p); };
   $("step-next").onclick = () => { const n = nextStep(S.step); if (n) selectStep(n); };
+  // iPhone・iPad の Safari は .glb .ldr .stl などの拡張子を知らず、accept があるとそのファイルを選べない (灰色) 表示にする。
+  // なので iPhone・iPad では accept を外し、何でも選べるようにして、選んだ後に種類を確かめる (openFiles)
+  if (isIOSLike()) $("file-open").removeAttribute("accept");
   $("btn-open").onclick = $("empty-open").onclick = () => $("file-open").click();
   $("empty-sample").onclick = () => openSample("duck");
   $("empty-place").onclick = $("btn-freebuild").onclick = () => { selectStep("edit"); setPlacing(true); };
