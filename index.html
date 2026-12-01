@@ -885,7 +885,8 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
       <div class="field"><label for="ex-name">ファイル名</label><input class="input" id="ex-name" value="my_model" autocomplete="off"></div>
       <div class="box">
         <h4>ファイルの種類</h4>
-        <label class="check"><input type="radio" name="ex-kind" value="ldr" checked><span>LDraw (.ldr) <small class="hint">設計図。部品表 (CSV / 画像つき HTML) も一緒に入れる</small></span></label>
+        <label class="check"><input type="radio" name="ex-kind" value="pocchi" checked><span>.pocchi (続きを作れる形式・おすすめ) <small class="hint">元の 3D モデルと変換の設定も入る。「ひらく」で開くと続きから作れる</small></span></label>
+        <label class="check"><input type="radio" name="ex-kind" value="ldr"><span>LDraw (.ldr) <small class="hint">設計図。部品表 (CSV / 画像つき HTML) も一緒に入れる</small></span></label>
         <label class="check"><input type="radio" name="ex-kind" value="glb"><span>glTF (.glb) <small class="hint">色付きの 3D モデル。ほかのソフトや Web で見るとき向け</small></span></label>
         <label class="check"><input type="radio" name="ex-kind" value="obj"><span>Wavefront (.obj) <small class="hint">色付きの 3D モデル (.mtl も入れる)</small></span></label>
         <label class="check"><input type="radio" name="ex-kind" value="stl"><span>STL (.stl) <small class="hint">色なしの形だけ。3D プリンタ向け</small></span></label>
@@ -953,7 +954,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
   </form>
 </dialog>
 
-<input type="file" id="file-open" multiple accept=".ldr,.mpd,.glb,.gltf,.obj,.mtl,.fbx,.stl,.ply,.mcstructure,.bin,.png,.jpg,.jpeg,.webp" hidden>
+<input type="file" id="file-open" multiple accept=".pocchi,.ldr,.mpd,.glb,.gltf,.obj,.mtl,.fbx,.stl,.ply,.mcstructure,.bin,.png,.jpg,.jpeg,.webp" hidden>
 <input type="file" id="file-ldraw" webkitdirectory hidden>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -1935,6 +1936,8 @@ function prevStep(id) { const i = STEP_IDS.indexOf(id); return i > 0 ? STEP_IDS[
 function stepFromSaved(saved, hasParts, legacy = false) {
   if (!hasParts) return "open";
   const id = legacy ? LEGACY_TABS[saved] : STEP_IDS.includes(saved) ? saved : null;
+  // ひらく・変換にいたのに元のモデルが読み戻せなかったら、編集から
+  if ((id === "open" || id === "convert") && !hasSource()) return "edit";
   return id && stepEnabled(id, { parts: 1, source: hasSource() }) ? id : "open";
 }
 // n 段目 (1 始まり) のパーツを「部品 + 色」でまとめる。数の多い順、同じ数なら部品名順
@@ -3568,22 +3571,28 @@ function redo() {
 }
 
 let _saveTimer = 0;
+// 作品の状態 (前回の続き・.pocchi で同じ形)
+function serializeState() {
+  return {
+    parts: S.parts, nextId: S.nextId, color: S.color, partChoice: S.partChoice,
+    baseplate: S.baseplate, baseSize: S.baseSize, lastName: S.lastName, light: S.light, edges: S.edges,
+    groups: [...S.groups].map(([k, v]) => [k, v.conf]),
+    ext: [...EXT_PARTS].filter(([p]) => S.parts.some((q) => q.part === p)),
+  };
+}
 function saveLocal() {
   clearTimeout(_saveTimer);
   _saveTimer = setTimeout(() => {
     try {
-      localStorage.setItem("pocchi-kobo-v1", JSON.stringify({
-        parts: S.parts, nextId: S.nextId, color: S.color, partChoice: S.partChoice,
-        baseplate: S.baseplate, baseSize: S.baseSize, lastName: S.lastName, light: S.light, edges: S.edges,
-        groups: [...S.groups].map(([k, v]) => [k, v.conf]),
-        ext: [...EXT_PARTS].filter(([p]) => S.parts.some((q) => q.part === p)),
-      }));
+      localStorage.setItem("pocchi-kobo-v1", JSON.stringify(serializeState()));
     } catch { /* 保存できない環境 (プライベートモードなど) では覚えない */ }
   }, 400);
 }
 function loadLocal() {
+  try { return applyState(JSON.parse(localStorage.getItem("pocchi-kobo-v1") || "null")); } catch { return false; }
+}
+function applyState(d) {
   try {
-    const d = JSON.parse(localStorage.getItem("pocchi-kobo-v1") || "null");
     if (!d || !Array.isArray(d.parts)) return false;
     for (const [p, info] of d.ext || []) EXT_PARTS.set(p, info);
     S.parts = d.parts; S.nextId = d.nextId || S.parts.length + 1;
@@ -3728,6 +3737,21 @@ async function syncSourceStore() {  // もう無い変換モデルの元デー�
   for (const k of keys) if (!S.groups.has(k)) idbDelete(k);
 }
 let _restoring = false;
+// 元のモデル (rec = {sample} か {files: [{name, buffer}]}) を読んで、変換モデル name の元として使う。左にも出す
+async function adoptSource(name, conf, rec) {
+  const model = rec.sample
+    ? await loadModelBuffer(b64ToBuffer(SAMPLES[rec.sample].data), ".glb", rec.sample)
+    : await loadModelFiles(rec.files.map((f) => new File([f.buffer], f.name)));
+  if (rec.sample) model.sample = rec.sample; else model.files = rec.files;
+  model.name = conf.name || model.name;
+  const layerH = conf.height === "BRICK" ? BRICK_H : PLATE_H;
+  const { frame } = voxelizeModel(model.root, model.ext, { scaleMode: conf.scaleMode || "SIZE", size: conf.size,
+    hollow: !!conf.hollow, basicColors: !!conf.basicColors, layerH, keepSupport: !!(conf.hollow && conf.bottomUpOnly) });
+  S.sources.set(name, { root: model.root, ext: model.ext, frame });
+  CV.model = model;  // 元のモデルは 1 つだけ: 最後に読んだもの
+  showSource(model);
+  return model;
+}
 // 開き直したとき: 変換モデルの元のモデルを読み戻して、作り直しや重ねて表示をできるようにする
 async function restoreSources() {
   _restoring = true;
@@ -3739,13 +3763,7 @@ async function restoreSources() {
       // 前の版で変換したサンプルは、名前から読み戻す
       if (!rec && conf.ext === ".glb" && SAMPLES[conf.name]) rec = { sample: conf.name };
       if (!rec) continue;
-      const model = rec.sample
-        ? await loadModelBuffer(b64ToBuffer(SAMPLES[rec.sample].data), ".glb", rec.sample)
-        : await loadModelFiles(rec.files.map((f) => new File([f.buffer], f.name)));
-      const layerH = conf.height === "BRICK" ? BRICK_H : PLATE_H;
-      const { frame } = voxelizeModel(model.root, model.ext, { scaleMode: conf.scaleMode || "SIZE", size: conf.size,
-        hollow: !!conf.hollow, basicColors: !!conf.basicColors, layerH, keepSupport: !!(conf.hollow && conf.bottomUpOnly) });
-      S.sources.set(name, { root: model.root, ext: model.ext, frame });
+      await adoptSource(name, conf, rec);
     } catch (e) { console.warn("元のモデルを読み戻せませんでした", name, e); }
   }
   _restoring = false;
@@ -6143,6 +6161,54 @@ function useSourceModel(model) {
   refreshStepper();
 }
 
+// ---------------------------------------------------------------- .pocchi (続きを作れる形式)
+// zip: project.json = {format: "pocchi", version: 1, name, step, state, source}、source/<元のファイル>
+const POCCHI_VERSION = 1;
+async function buildPocchi() {
+  const zip = new JSZip();
+  const m = CV.model;
+  let source = null;
+  if (m && m.sample) source = { sample: m.sample };
+  else if (m && m.files) {
+    source = { files: m.files.map((f) => f.name) };
+    for (const f of m.files) zip.file("source/" + f.name, f.buffer);
+  }
+  zip.file("project.json", JSON.stringify({ format: "pocchi", version: POCCHI_VERSION, name: S.lastName, step: S.step, state: serializeState(), source }));
+  return await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+}
+async function openPocchi(file) {
+  let project, zip;
+  try {
+    zip = await JSZip.loadAsync(await file.arrayBuffer());
+    project = JSON.parse(await zip.file("project.json").async("string"));
+  } catch { project = null; }
+  if (!project || project.format !== "pocchi" || !(project.version <= POCCHI_VERSION) || !project.state) {
+    return toast(`このファイルは読めません (${file.name})。デジタル・レゴブロックで保存した .pocchi を選んでください`, "err", 8000);
+  }
+  if (!(await confirmReplace())) return;
+  closeModel();
+  setBusy("読み込んでいます…");
+  await nextFrame();
+  try {
+    applyState(project.state);
+    S.lastName = project.name || S.lastName;
+    undoStack.length = 0; redoStack.length = 0;
+    const src = project.source, name = convertedGroup();
+    if (src && name) {
+      const rec = src.sample ? { sample: src.sample }
+        : { files: await Promise.all(src.files.map(async (n) => ({ name: n, buffer: await zip.file("source/" + n).async("arraybuffer") }))) };
+      await adoptSource(name, S.groups.get(name).conf, rec);
+      idbPut(name, rec);  // 開き直しても元のモデルを使えるよう、このブラウザにも残す
+    }
+    changed();
+    refreshAll(); rebuildOverlay(); frameView();
+    selectStep("edit");
+    toast(`${file.name} を開きました (${S.parts.length} パーツ)`);
+  } catch (e) {
+    toast(`読み込めませんでした: ${e.message || e}`, "err");
+  } finally { setBusy(null); }
+}
+
 // ---------------------------------------------------------------- ファイルをひらく
 // iPhone・iPad (iPadOS は「Mac」と名のるので、指で触れるかでも見分ける)
 function isIOSLike() {
@@ -6152,6 +6218,8 @@ function isIOSLike() {
 async function openFiles(files) {
   files = [...files];
   if (!files.length) return;
+  const pocchi = files.find((f) => /\.pocchi$/i.test(f.name));
+  if (pocchi) return openPocchi(pocchi);
   const ldr = files.find((f) => /\.(ldr|mpd)$/i.test(f.name));
   if (ldr) {
     if (!(await confirmReplace())) return;
@@ -6496,6 +6564,10 @@ function wire() {
     const kind = $$("input[name=ex-kind]").find((r) => r.checked).value;
     const name = safeName($("ex-name").value);
     S.lastName = name; saveLocal();
+    if (kind === "pocchi") {
+      buildPocchi().then((blob) => saveFile(name + ".pocchi", blob)).catch((err) => toast(`保存できませんでした: ${err.message || err}`, "err"));
+      return;
+    }
     const only = $("ex-only").checked ? previewParts() : null;
     doExport(kind, name, only, only ? previewSuffix()[0] : "");
   });
@@ -6715,7 +6787,7 @@ async function start() {
   frameView();
   loop();
   scheduleShelfThumbs();  // 部品の棚の絵 (今の色で描く)
-  if (restored) restoreSources();
+  if (restored) await restoreSources();
   selectStep(savedStep ? stepFromSaved(savedStep, restored) : stepFromSaved(legacyTab, restored, true));
   if (restored) {
     toast(`前回の続き (${S.parts.length} パーツ) を開きました。新しく始めるときは「編集」→「作業台」→「すべてのパーツを消す」`, "info", 9000);
