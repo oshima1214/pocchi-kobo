@@ -125,7 +125,7 @@ button, input, select { font: inherit; color: inherit; }
 .side { background: var(--tray); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .main > * { min-width: 0; }
 .panel { min-width: 0; }
-/* 段階バー (看板の中): ひらく → 変換 → 編集 → 部品をそろえる → 組み立てる → 保存 */
+/* 段階バー (看板の中): ひらく → 変換 → 編集 → 準備 → 組立て → 保存 */
 .stepbar-wrap { min-width: 0; }
 .stepbar { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 4px; }
 .stepbar li { display: flex; align-items: center; gap: 4px; }
@@ -925,12 +925,13 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
   <form method="dialog" class="dlg">
     <div class="dlg-head"><h2 id="hp-title">使い方</h2><button class="btn x" value="cancel" type="submit" aria-label="閉じる">×</button></div>
     <div class="dlg-body">
-      <p>上の段階バーの順に進めます。左の欄の下の「次へ」で次の段階へ、段階バーを押すとどの段階へもすぐ移れます。できたものは、右上の「保存」でいつでもファイルにできます。</p>
+      <p>上の段階バーの順に進めます。左の欄の下の「次へ」(変換では「確定」) で次の段階へ、段階バーを押すとどの段階へもすぐ移れます。右上の「保存」で .pocchi にしておくと、後で「ひらく」から続きを作れます。</p>
       <ol class="help-steps">
-        <li><b>ひらく</b>: 3D モデル (.glb など) かサンプルを選ぶと、ブロックに変換します。あとから「変換しなおす」で設定を変えて作り直せます。3D モデルを使わずに「自由に作る」こともできます。</li>
+        <li><b>ひらく</b>: 3D モデル (.glb など)・Minecraft の .mcstructure・保存した .pocchi・サンプルを選びます。左に元の 3D モデルが出ます。3D モデルを使わずに「自由に作る」こともできます。</li>
+        <li><b>変換</b>: 大きさや使う部品を決めると、右に半透明のプレビューが出ます。「確定」でレゴのモデルになります。後から戻って設定を変え、作り直すこともできます。</li>
         <li><b>編集</b> (飛ばしてもよい): 部品を置く・塗る・消す・動かす。部品と色を選んで「置く」にすると、クリックしたところにポッチの格子にそろえて置けます。</li>
-        <li><b>部品をそろえる</b>: 必要な部品と数の一覧です。組み立てる前に手元にそろえましょう。</li>
-        <li><b>組み立てる</b>: 下から 1 段ずつ、または 1 個ずつ表示します。その段で使う部品も出ます。完成見本の表示や、AR で本物の基礎板に重ねて見ることもできます。</li>
+        <li><b>準備</b>: 必要な部品と数の一覧です。組み立てる前に手元にそろえましょう。</li>
+        <li><b>組立て</b>: 下から 1 段ずつ、または 1 個ずつ表示します。その段で使う部品も出ます。完成見本の表示や、AR で本物の基礎板に重ねて見ることもできます。</li>
       </ol>
       <dl class="keys">
         <dt><span class="kbd">クリック</span></dt><dd>パーツを選ぶ (Shift で追加)</dd>
@@ -1910,7 +1911,7 @@ function createMachine(name,{ initial, states, onChange = null }) {
 }
 
 // ---------------------------------------------------------------- 段階 (画面の流れ)
-// ひらく (変換も) → 編集 (飛ばせる) → 部品をそろえる → 組み立てる。保存は流れとは別 (看板の「保存」)
+// ひらく → 変換 → 編集 (飛ばせる) → 準備 → 組立て。保存は流れとは別 (看板の「保存」)
 const STEPS = [
   { id: "open", label: "ひらく", short: "ひらく" },
   { id: "convert", label: "変換", short: "変換" },
@@ -6435,7 +6436,7 @@ function xpSearch() {
 }
 
 // ---------------------------------------------------------------- つなぎこみ
-// ---------------------------------------------------------------- 段階 (ひらく → 変換 → 編集 → 部品をそろえる → 組み立てる → 保存)
+// ---------------------------------------------------------------- 段階 (ひらく → 変換 → 編集 → 準備 → 組立て → 保存)
 const stepInfo = (id) => STEPS.find((s) => s.id === id);
 function buildStepbar() {
   const bar = $("stepbar");
