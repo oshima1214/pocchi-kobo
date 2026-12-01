@@ -349,6 +349,8 @@ dialog.wide { width: min(1180px, calc(100% - 24px)); }
 .cv-layout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
 .cv-preview { position: sticky; top: 0; display: grid; gap: 8px; }
 .cv-opts { display: grid; gap: 16px; min-width: 0; }
+.cv-panel { display: grid; gap: 12px; min-width: 0; }
+#cv-unify[hidden], #cv-unify-to[hidden] { display: none; }
 .pv-pane { position: relative; border-radius: var(--r); overflow: hidden; background: var(--stage); border: 1.5px solid var(--line); aspect-ratio: 16 / 9; max-height: 34vh; max-width: 100%; }
 .pv-pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .pv-label { position: absolute; left: 8px; top: 8px; background: var(--chip); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; box-shadow: var(--shadow); pointer-events: none; }
@@ -559,6 +561,51 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <!-- 2. 変換 -->
         <section class="panel" id="step-convert" data-step-panel hidden>
           <p class="step-lead">3D モデルをレゴのブロックに置き換えます。大きさや使う部品を決めて「確定」を押してください。</p>
+          <div class="cv-panel" id="cv-form">
+      <p class="note" id="cv-file"></p>
+      <div class="box">
+        <h4>大きさ</h4>
+        <div class="row" id="cv-mc-row" hidden><label class="lbl" for="cv-mc-scale">1 ブロックの大きさ</label>
+          <select class="input grow" id="cv-mc-scale">
+            <option value="BLOCK_SMALL">1 ポッチ・ブリック 1 個の高さ (ほぼ立方体)</option>
+            <option value="BLOCK">2×2 ポッチ・プレート 5 枚の高さ (より立方体。部品は約 8 倍)</option>
+            <option value="SIZE">細かさで決める (一番長い辺のポッチ数)</option>
+          </select></div>
+        <div id="cv-res"></div>
+        <p class="dims" id="cv-dims"></p>
+      </div>
+      <div class="box">
+        <h4>変換のしかた</h4>
+        <label class="check"><input type="checkbox" id="cv-hollow"><span>中を空ける (表面だけ) <small class="hint">パーツ数を減らす。外から見た形は同じ</small></span></label>
+        <label class="check"><input type="checkbox" id="cv-basic"><span>色メニューの 13 色だけ使う <small class="hint">オフなら、今売られている主な 40 色から近い色を選ぶ</small></span></label>
+        <label class="check"><input type="checkbox" id="cv-bu"><span>下から積めるパーツだけにする <small class="hint">上の部品の下側に付けるしかないパーツを入れない。形の下側が少し欠ける</small></span></label>
+        <label class="check"><input type="checkbox" id="cv-sym"><span>左右で同じ形にそろえる <small class="hint" id="cv-sym-hint">形と部品の並べ方を鏡写しにする</small></span></label>
+        <select class="input" id="cv-sym-axis" aria-label="折り返す向き">
+          <option value="y">手前と奥を同じ形にする</option>
+          <option value="x">左と右を同じ形にする</option>
+        </select>
+        <div class="row"><label class="lbl" for="cv-smooth">なめらかにする</label>
+          <select class="input grow" id="cv-smooth"><option value="0">しない</option><option value="1">弱 (とげ・細い棒を削り、小さなくぼみを埋める)</option><option value="2">強 (1 マス厚の縁も削る)</option></select></div>
+        <p class="note" id="cv-both" hidden>両方オン: 表面を下から積めるよう、支えに要る中身は残します (中はほぼ空きません)</p>
+      </div>
+      <div class="box">
+        <h4>使うパーツ</h4>
+        <div class="row"><span class="lbl">まとめて選ぶ</span><div class="seg" id="cv-presets" role="group" aria-label="部品のセット"></div></div>
+        <input type="checkbox" id="cv-unify" hidden>
+        <select id="cv-unify-to" hidden><option value="PLATE">PLATE</option><option value="BRICK">BRICK</option></select>
+        <div id="cv-parts"></div>
+        <p class="note">1x1 を外すと、1 マスだけのすき間はとなりの空きにはみ出す 1x2 などで埋めます (形が少し太る)。それでも埋まらない 1 マスは空けたまま (中なら見えない。表面なら小さなくぼみになる)。</p>
+      </div>
+      <div class="box cv-view">
+        <h4>見え方</h4>
+        <div class="row pv-tools">
+          <label class="check"><input type="checkbox" id="pv-cut"><span>断面で見る <small class="hint">中を空けたときの中身が見える</small></span></label>
+        </div>
+        <p class="pv-stats" id="pv-stats"></p>
+        <p class="pv-delta" id="pv-delta" aria-live="polite"></p>
+        <p class="hint">ドラッグで回す・ホイール (2 本指) で拡大。2 つの画面は同じ向きで動きます。</p>
+      </div>
+          </div>
         </section>
 
         <!-- 3. 編集 -->
@@ -820,62 +867,6 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
 </div>
 
 <!-- 変換の設定 -->
-<dialog id="dlg-convert" class="wide" aria-labelledby="cv-title">
-  <form method="dialog" class="dlg" id="cv-form">
-    <div class="dlg-head"><h2 id="cv-title">ブロックに変換</h2><button class="btn x" value="cancel" type="submit" aria-label="閉じる">×</button></div>
-    <div class="dlg-body cv-layout">
-      <div class="cv-preview" aria-label="プレビュー">
-        <div class="row pv-tools">
-          <label class="check"><input type="checkbox" id="pv-cut"><span>断面で見る <small class="hint">中を空けたときの中身が見える</small></span></label>
-        </div>
-        <p class="pv-stats" id="pv-stats"></p>
-        <p class="pv-delta" id="pv-delta" aria-live="polite"></p>
-        <p class="hint">ドラッグで回す・ホイール (2 本指) で拡大。2 つの画面は同じ向きで動きます。</p>
-      </div>
-      <div class="cv-opts">
-      <p class="note" id="cv-file"></p>
-      <div class="box">
-        <h4>大きさ</h4>
-        <div class="row" id="cv-mc-row" hidden><label class="lbl" for="cv-mc-scale">1 ブロックの大きさ</label>
-          <select class="input grow" id="cv-mc-scale">
-            <option value="BLOCK_SMALL">1 ポッチ・ブリック 1 個の高さ (ほぼ立方体)</option>
-            <option value="BLOCK">2×2 ポッチ・プレート 5 枚の高さ (より立方体。部品は約 8 倍)</option>
-            <option value="SIZE">細かさで決める (一番長い辺のポッチ数)</option>
-          </select></div>
-        <div id="cv-res"></div>
-        <p class="dims" id="cv-dims"></p>
-      </div>
-      <div class="box">
-        <h4>変換のしかた</h4>
-        <label class="check"><input type="checkbox" id="cv-hollow"><span>中を空ける (表面だけ) <small class="hint">パーツ数を減らす。外から見た形は同じ</small></span></label>
-        <label class="check"><input type="checkbox" id="cv-basic"><span>色メニューの 13 色だけ使う <small class="hint">オフなら、今売られている主な 40 色から近い色を選ぶ</small></span></label>
-        <label class="check"><input type="checkbox" id="cv-bu"><span>下から積めるパーツだけにする <small class="hint">上の部品の下側に付けるしかないパーツを入れない。形の下側が少し欠ける</small></span></label>
-        <label class="check"><input type="checkbox" id="cv-sym"><span>左右で同じ形にそろえる <small class="hint" id="cv-sym-hint">形と部品の並べ方を鏡写しにする</small></span></label>
-        <select class="input" id="cv-sym-axis" aria-label="折り返す向き">
-          <option value="y">手前と奥を同じ形にする</option>
-          <option value="x">左と右を同じ形にする</option>
-        </select>
-        <div class="row"><label class="lbl" for="cv-smooth">なめらかにする</label>
-          <select class="input grow" id="cv-smooth"><option value="0">しない</option><option value="1">弱 (とげ・細い棒を削り、小さなくぼみを埋める)</option><option value="2">強 (1 マス厚の縁も削る)</option></select></div>
-        <p class="note" id="cv-both" hidden>両方オン: 表面を下から積めるよう、支えに要る中身は残します (中はほぼ空きません)</p>
-      </div>
-      <div class="box">
-        <h4>使うパーツ</h4>
-        <div class="row"><span class="lbl">まとめて選ぶ</span><div class="seg" id="cv-presets" role="group" aria-label="部品のセット"></div></div>
-        <input type="checkbox" id="cv-unify" hidden>
-        <select id="cv-unify-to" hidden><option value="PLATE">PLATE</option><option value="BRICK">BRICK</option></select>
-        <div id="cv-parts"></div>
-        <p class="note">1x1 を外すと、1 マスだけのすき間はとなりの空きにはみ出す 1x2 などで埋めます (形が少し太る)。それでも埋まらない 1 マスは空けたまま (中なら見えない。表面なら小さなくぼみになる)。</p>
-      </div>
-      </div>
-    </div>
-    <div class="dlg-foot">
-      <p class="foot-warn" id="cv-replace-warn" hidden><span id="cv-replace-text"></span></p>
-      <button class="btn" value="cancel" type="submit">キャンセル</button>
-      <button class="btn primary" value="ok" type="submit" id="cv-ok">変換する</button>
-    </div>
-  </form>
-</dialog>
 
 <!-- 書き出し -->
 <dialog id="dlg-confirm" aria-labelledby="cf-text">
@@ -3509,7 +3500,7 @@ const PREVIEW = createMachine("preview", {
     computing: ["ready", "error", "scheduled", "idle"], ready: ["scheduled", "idle"], error: ["scheduled", "idle"],
   },
   onChange: (to) => {
-    $("dlg-convert").dataset.preview = to;
+    $("split").dataset.preview = to;
     $("pv-busy").hidden = !(to === "scheduled" || to === "computing");
   },
 });
@@ -5670,28 +5661,58 @@ function buildConvertDialog() {
     schedulePreview();
   });
   $("cv-presets").addEventListener("click", () => schedulePreview());
-  // 「変換する」: ダイアログの close イベントは裏のタブで遅れることがあるので、送信 (submit) のときに始める
-  $("cv-form").addEventListener("submit", (e) => {
-    if (!e.submitter || e.submitter.value !== "ok" || !CV.model) return;
-    const opts = convertOptions();
-    const ready = PV.result && PV.result.key === optsKey(opts) ? PV.result.res : null;  // プレビューと同じ設定なら作り直さない
-    if (CV.group) reconvertGroup(CV.group, opts, ready);  // 変換タブから: そのモデルだけを作り直す
-    else runConvert(opts, CV.model, false, ready);
-  });
 }
-function openConvertDialog(model, group = null) {
-  CV.model = model;
-  CV.group = group;  // null = 新しく変換 / 名前 = その変換モデルを作り直す
-  $("cv-title").textContent = group ? "設定を変えて作り直す" : "ブロックに変換";
-  $("cv-ok").textContent = group ? "作り直す" : "変換する";
-  $("cv-file").textContent = group ? `${group} (${model.name}${model.ext}) を、今の設定から作り直します。`
-    : `${model.name}${model.ext} をブロックに置き換えます。`;
-  CV.updateRes();
-  syncMcScale();
-  refreshReplaceWarn();
-  $("dlg-convert").returnValue = "";
-  $("dlg-convert").showModal();
-  showPreviewModel(model);
+// 「変換」に入った: 確定したモデルがあれば、その設定と結果を出す。なければ今の設定でプレビュー
+// CV.dirty: 右がプレビュー (確定前) か。確定したものと違う設定にすると true
+function enterConvert() {
+  if (!CV.model) return;
+  const name = convertedGroup();
+  CV.group = name && S.sources.has(name) ? name : null;
+  const m = CV.model;
+  $("cv-file").textContent = CV.group ? `${m.name}${m.ext} から作ったモデルです。設定を変えると、右にプレビューが出ます。`
+    : `${m.name}${m.ext} をブロックに置き換えます。`;
+  if (CV.group) {
+    loadConvertSettings(S.groups.get(CV.group).conf);
+    CV.updateRes(); syncMcScale();
+    showSource(m);
+    PV.src.matrix.copy(sourceMatrix(S.sources.get(CV.group).frame));
+    PV.src.matrixWorldNeedsUpdate = true;
+    const parts = S.parts.filter((q) => q.group === CV.group);
+    showOut(parts, false);
+    PV.box = modelBox(parts);
+    frameSplit(PV.box);
+    CV.dirty = false;
+  } else {
+    CV.updateRes(); syncMcScale();
+    showPreviewModel(m);
+  }
+  refreshStepper();
+}
+// 「変換」を離れる: 予定していた・計算中のプレビューはやめる (確定していない設定は捨てる)
+function stopPreview() { clearTimeout(PV.timer); PV.seq++; PREVIEW.go("idle"); CV.dirty = false; }
+// 確定: 初めてなら変換する。確定したものがあれば、設定が変わったときだけ作り直す (編集での直しが消えるなら確かめる)
+async function confirmConvert() {
+  if (!CV.model) return;
+  if (CV.group && !CV.dirty) { selectStep("edit"); return; }
+  const opts = convertOptions();
+  const ready = PV.result && PV.result.key === optsKey(opts) ? PV.result.res : null;  // プレビューと同じ設定なら作り直さない
+  if (CV.group) {
+    if (groupEdited(CV.group) && !(await askConfirm("編集での直しは消えます。作り直しますか？", "作り直す"))) return;
+    await reconvertGroup(CV.group, opts, ready);
+  } else await runConvert(opts, CV.model, false, ready);
+  clearTimeout(PV.timer); PV.seq++;
+  CV.group = convertedGroup();
+  CV.dirty = false;
+  if (CV.group) showOut(S.parts.filter((q) => q.group === CV.group), false);
+  refreshStepper();
+}
+// 変換で作った部品の並び (動かした・色を変えた・消したを見分ける)
+function groupSig(name) {
+  return S.parts.filter((q) => q.group === name).map((q) => [q.part, q.color, q.x, q.y, q.z, q.rot].join(",")).sort().join(";");
+}
+function groupEdited(name) {
+  const g = S.groups.get(name);
+  return !!(g && g.conf.sig != null && groupSig(name) !== g.conf.sig);
 }
 
 // ---- 変換の画面のプレビュー: 左 = 元の 3D モデル、右 = 今の設定で変換したもの。カメラは 2 つで共有
@@ -5741,13 +5762,6 @@ function initPreview() {
   PV.views[0].scene.add(PV.src);
   PV.views[1].scene.add(PV.out);
 }
-// 「変換する」の横: 今あるパーツが消えるときだけ知らせる (横に並べる方へ 1 回で切り替えられる)
-function refreshReplaceWarn() {
-  const n = S.parts.length;
-  const on = !CV.group && n > 0;
-  $("cv-replace-warn").hidden = !on;
-  if (on) $("cv-replace-text").textContent = `今ある ${n} パーツは消えます (元に戻すで戻せます)`;
-}
 // 作業台を 2 画面にする (ひらく・変換の間)
 function setSplit(on) {
   document.body.classList.toggle("split-on", on);
@@ -5760,7 +5774,10 @@ function frameSplit(box) {
   const c = box.getCenter(new THREE.Vector3()), r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
   const dir = PV.framed ? PV.camera.position.clone().sub(PV.views[0].controls.target).normalize()
     : new THREE.Vector3(0.75, 0.62, 1.05).normalize();
-  const d = r / Math.sin(THREE.MathUtils.degToRad(PV.camera.fov / 2)) * 1.08;
+  // 縦長の画面 (2 画面に分けたとき) は横の画角で決まる。狭い方の画角に収める
+  const cv = PV.views[0].canvas, aspect = cv.clientWidth && cv.clientHeight ? cv.clientWidth / cv.clientHeight : 1;
+  const half = THREE.MathUtils.degToRad(PV.camera.fov / 2), halfH = Math.atan(Math.tan(half) * aspect);
+  const d = r / Math.sin(Math.min(half, halfH)) * 1.08;
   for (const v of PV.views) v.controls.target.copy(c);
   PV.camera.position.copy(c).addScaledVector(dir, d);
   PV.camera.near = d / 100; PV.camera.far = d * 20;
@@ -5845,7 +5862,8 @@ function showPreviewModel(model) {
   schedulePreview(0);
 }
 function schedulePreview(delay = 180) {
-  if (!CV.model || !$("dlg-convert").open) return;
+  if (!CV.model || S.step !== "convert") return;
+  if (!CV.dirty) { CV.dirty = true; refreshStepper(); }
   clearTimeout(PV.timer);
   PREVIEW.go("scheduled");
   PV.timer = setTimeout(updatePreview, delay);
@@ -5858,18 +5876,19 @@ async function updatePreview() {
     $("pv-stats").textContent = `使う${need === BRICK_H ? "ブリック" : "プレート"}が選ばれていません`;
     return;
   }
-  if (PV.result && PV.result.key === key) { PREVIEW.go("ready"); return; }
-  PREVIEW.go("computing");
-  await nextFrame();
-  if (my !== PV.seq) return;  // もっと新しい設定が来た
-  let res;
-  try { res = convertModel(CV.model.root, CV.model.ext, opts); } catch (e) {
-    PREVIEW.go("error"); $("pv-stats").textContent = `プレビューを作れませんでした: ${e.message || e}`; return;
+  let res = PV.result && PV.result.key === key ? PV.result.res : null;
+  if (!res) {
+    PREVIEW.go("computing");
+    await nextFrame();
+    if (my !== PV.seq) return;  // もっと新しい設定が来た
+    try { res = convertModel(CV.model.root, CV.model.ext, opts); } catch (e) {
+      PREVIEW.go("error"); $("pv-stats").textContent = `プレビューを作れませんでした: ${e.message || e}`; return;
+    }
+    if (my !== PV.seq) return;
+    PV.result = { key, res };
   }
-  if (my !== PV.seq) return;
-  PV.result = { key, res };
-  // 変換後: パーツを部品ごとにまとめて描く
-  showOut(res.parts, false);
+  // 変換後 (確定前のプレビュー): パーツを部品ごとにまとめて、半透明で描く
+  showOut(res.parts, true);
   // 下から積めるパーツだけのとき: 抜けるパーツを赤く半透明で見せる (中を空けるときは並べ方が変わるので出さない)
   let removed = 0;
   if (opts.bottomUpOnly && !opts.hollow) {
@@ -6007,7 +6026,7 @@ async function runConvert(opts = convertOptions(), model = CV.model, silent = fa
     const [kind, msg] = convertReport(created, res.info);
     if (!silent) toast(msg + `。(${((performance.now() - t0) / 1000).toFixed(1)} 秒)`, kind, 12000);
     refreshAll();
-    if (!silent && created.length) selectStep("open");  // 変換できたら「ひらく」へ (変換しなおす・重ねて表示が見える)
+    S.groups.get(name).conf.sig = groupSig(name);  // 編集で直したかを、後で見分ける
   } catch (e) {
     console.error(e);
     toast(`変換できませんでした: ${e.message || e}`, "err");
@@ -6059,6 +6078,7 @@ async function reconvertGroup(name, opts, ready = null) {
       S.sel.clear(); S.active = created.length ? created[0].id : null;
       S.groups.set(name, { conf: { ...conf, ...keep } });
     });
+    S.groups.get(name).conf.sig = groupSig(name);
     src.frame = res.frame;
     S.convSize = opts.size; S.convBottomUp = opts.bottomUpOnly;
     rebuildOverlay();
@@ -6071,11 +6091,7 @@ async function reconvertGroup(name, opts, ready = null) {
   } finally { setBusy(null); }
 }
 // 変換タブの「大きさ・変換のしかた・使うパーツを変えて作り直す」: 今の設定を入れた変換の画面を開く
-function openReconvertDialog() {
-  const name = convertedGroup();
-  const src = name && S.sources.get(name);
-  if (!src) return toast("元のモデルが残っていません。もう一度ひらいて変換してください", "err");
-  const conf = S.groups.get(name).conf;
+function loadConvertSettings(conf) {
   CV.size = conf.scaleMode === "SIZE" ? conf.size : S.convSize;
   if (conf.scaleMode && conf.scaleMode !== "SIZE") CV.scaleMode = conf.scaleMode;
   $("cv-hollow").checked = !!conf.hollow;
@@ -6089,7 +6105,6 @@ function openReconvertDialog() {
   const allowed = conf.allowed ? new Set(conf.allowed) : null;
   for (const c of $$("#cv-parts input[data-part]")) c.checked = !allowed || allowed.has(c.dataset.part);
   CV.sync(); CV.markPreset();
-  openConvertDialog({ root: src.root, ext: src.ext, name: conf.name || name }, name);
 }
 
 // 確かめる (やめる / okLabel)。閉じたら true か false
@@ -6107,7 +6122,7 @@ function askConfirm(message, okLabel) {
 function closeModel() {
   stopPlay();
   if (S.parts.length || S.groups.size) edit(() => { S.parts = []; S.sel.clear(); S.active = null; S.groups.clear(); });
-  CV.model = null;
+  CV.model = null; CV.group = null; CV.dirty = false;
   S.sources.clear();
   syncSourceStore();
   showSource(null);
@@ -6123,6 +6138,7 @@ async function confirmReplace() {
 // 3D モデル (サンプルも) を開いた: 左に出して「ひらく」のまま (変換は次の段階で)
 function useSourceModel(model) {
   CV.model = model;
+  CV.group = null; CV.dirty = false; PV.result = null; PV.framed = false;
   showSource(model);
   refreshStepper();
 }
@@ -6379,12 +6395,19 @@ function refreshStepper() {
   const prev = prevStep(S.step), next = nextStep(S.step);
   $("step-prev").hidden = !prev;
   $("step-next").hidden = !next;
-  if (next) {
+  if (S.step === "convert" && (CV.dirty || !CV.group)) {  // 変換: まだ確定していない
+    $("step-next").hidden = false;
+    $("step-next").textContent = "確定";
+    $("step-next").disabled = !CV.model;
+    $("step-next").classList.add("cv-confirm");
+  } else if (next) {
+    $("step-next").classList.remove("cv-confirm");
     $("step-next").textContent = `次へ：${stepInfo(next).label} →`;
     $("step-next").disabled = !stepEnabled(next, ctx);
   }
 }
 function onLeaveStep(from, to) {
+  if (from === "convert") stopPreview();
   if (from === "build") {
     S.complete = false;
     if (arActive()) stopAR();  // AR のまま別の段階へは行かない (デジタルに戻してから移る)
@@ -6392,6 +6415,7 @@ function onLeaveStep(from, to) {
   }
 }
 function onEnterStep(to) {
+  if (to === "convert") enterConvert();
   if (to === "build") {  // 前に見ていた所から。初めてなら 1 段目
     _bomKey = "";
     if (refreshBuildWarn()) toast(`組み立てで気になる所があります: ${issueText(buildIssues())}。左の欄の「編集で確かめる」で選んで見られます`, "warn", 10000);
@@ -6429,7 +6453,10 @@ function selectStep(id) {
 function wire() {
   buildStepbar();
   $("step-prev").onclick = () => { const p = prevStep(S.step); if (p) selectStep(p); };
-  $("step-next").onclick = () => { const n = nextStep(S.step); if (n) selectStep(n); };
+  $("step-next").onclick = () => {
+    if (S.step === "convert") { confirmConvert(); return; }
+    const n = nextStep(S.step); if (n) selectStep(n);
+  };
   // iPhone・iPad の Safari は .glb .ldr .stl などの拡張子を知らず、accept があるとそのファイルを選べない (灰色) 表示にする。
   // なので iPhone・iPad では accept を外し、何でも選べるようにして、選んだ後に種類を確かめる (openFiles)
   if (isIOSLike()) $("file-open").removeAttribute("accept");
@@ -6666,13 +6693,8 @@ async function start() {
   setupSplash();
   // 状態の初期値を body の data-* に出す (この後は、変わるたびに各状態機械・関数が書き換える)
   for (const [k, v] of Object.entries({ gesture: GESTURE.state, tool: S.tool, pane: "", busy: "0", view: "all", playing: "0", step: "open" })) setUi(k, v);
-  $("dlg-convert").dataset.preview = PREVIEW.state;
+  $("split").dataset.preview = PREVIEW.state;
   initAR();
-  // 変換の画面を閉じたら、予定していた・計算中のプレビューはやめる
-  // (close イベントは裏のタブで遅れることがあるので、ボタンで閉じたとき = submit でも止める)
-  const stopPreview = () => { clearTimeout(PV.timer); PV.seq++; PREVIEW.go("idle"); };
-  $("dlg-convert").addEventListener("close", stopPreview);
-  $("cv-form").addEventListener("submit", () => setTimeout(stopPreview, 0));  // 「変換する」が結果を使った後で
   buildConvertDialog();
   wire();
   setupMobileHeader();
@@ -6732,7 +6754,7 @@ function whenIdle(timeout = 20000) {
 window.__pocchi = { state: appState, whenIdle, machines: { gesture: GESTURE, preview: PREVIEW, clear: CLEAR, ar: AR }, cancelGesture,
   setMode, ar: { data: AR_DATA, solve: arSolve, applyPose: applyArPose, setCrop: setArCrop, cropToPlate: arCropToPlate, unwarp: arUnwarp, finishCorners: arFinishCorners, cover: arCover, toStage: arToStage, corners: arPlateCorners, camera },
   setStep: (id) => selectStep(id), setTab: (name) => selectStep(stepFromSaved(name, true, true)), openPane, closePane, showAll: () => { showAll(); refreshView(); refreshOrder(); },
-  S, steps, setLayer, setPiece, goZero, layerStep, pieceStep, togglePlay, runConvert, reconvert, openFiles, openSample,
+  S, convertOptions, steps, setLayer, setPiece, goZero, layerStep, pieceStep, togglePlay, runConvert, reconvert, openFiles, openSample,
   exportZip, checkParts, undo, redo, addPart, moveSelected, rotateSelected, deleteSelected, duplicateSelected, setPlacing,
   placeTarget: () => placeTarget(), updateGhost, placeGhost, frameView, renderList, previewParts, convertModel, JSZip,
   DRAG, CV, renderer, detectSymmetry, voxelizeModel, setTool, selectWhere, selectConnected, replaceSelected, splitSelected,
