@@ -399,6 +399,15 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
 .arbar { position: absolute; right: 12px; bottom: 12px; left: 12px; max-width: 760px; margin-left: auto; z-index: 6; background: var(--chip);
   border-radius: 14px; box-shadow: var(--shadow); padding: 8px 10px; display: grid; gap: 6px; font-size: 12px; font-weight: 700; }
 .arbar .row { gap: 6px; }
+.arbar { padding-right: 44px; transition: transform .25s ease, opacity .25s ease; }
+.arbar.tucked { transform: translateX(calc(100% + 40px)); opacity: 0; pointer-events: none; }
+.arbar-hide { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--line);
+  background: var(--paper); color: var(--ink); font-size: 20px; font-weight: 800; line-height: 1; cursor: pointer; }
+.arbar-tab { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 6; border: 0; border-radius: 12px 0 0 12px;
+  background: var(--chip); color: var(--ink); box-shadow: var(--shadow); padding: 12px 10px 12px 12px; font-weight: 800; font-size: 13px;
+  cursor: pointer; writing-mode: vertical-rl; letter-spacing: .08em; }
+.arbar-tab span { writing-mode: horizontal-tb; margin-bottom: 6px; }
+.arbar-tab[hidden] { display: none; }
 .arbar .btn, .arbar .input { min-height: 32px; font-size: 12px; }
 .arbar .input { width: auto; }
 .boxsel { position: absolute; border: 2px dashed var(--sel); background: rgb(255 138 0 / .12); pointer-events: none; z-index: 3; }
@@ -745,6 +754,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <div class="row" id="ar-crop-row" hidden><button class="btn" id="ar-crop-cancel" type="button">切り抜かずに戻る</button></div>
       </div>
       <div class="arbar" id="arbar" hidden>
+        <button class="arbar-hide" id="arbar-hide" type="button" title="右にしまう" aria-label="AR の操作をしまう">−</button>
         <span id="arbar-text"></span>
         <div class="row">
           <select class="input" id="arbar-plate" aria-label="基礎板の大きさ"></select>
@@ -759,6 +769,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
           <button class="btn" id="ar-exit" type="button">デジタルに戻る</button>
         </div>
       </div>
+      <button class="arbar-tab" id="arbar-tab" type="button" hidden title="AR の操作を出す" aria-label="AR の操作を出す"><span aria-hidden="true">◀</span> 📷 AR の操作</button>
       <div class="toolbar" id="toolbar" aria-label="道具">
         <div class="tools" role="group" aria-label="道具">
               <button class="tool" type="button" data-tool="select" aria-pressed="true" title="選ぶ (V)" aria-label="選ぶ"><span class="ti">↖</span><span class="tl">選ぶ</span><span class="kbd">V</span></button>
@@ -4764,10 +4775,11 @@ const AR_DATA = {
   view: null,       // three.js のカメラの画角・ずれ { fov, aspect, fullW, fullH, x, y, W, H }
   warp: null, warpInv: null,  // 四隅をぴったり合わせるための、描いた絵の小さな変形 (作業台の px → px)
   auto: true,       // 赤く塗った四隅のポッチを自動で見つけ、カメラや基礎板が動いたら追いかける
+  tucked: false,    // 操作パネルを右にしまっているか
   ref: "corner",    // taps が指すもの: "corner" = 基礎板のかど (手で押した)、"stud" = 四隅のポッチの真ん中 (自動で見つけた)
 };
-try { const v = JSON.parse(localStorage.getItem("pocchi-kobo-ar") || "null"); if (v && v.plate) AR_DATA.plate = v.plate; if (v && "marks" in v) AR_DATA.marks = !!v.marks; if (v && "auto" in v) AR_DATA.auto = !!v.auto; } catch { /* はじめての人 */ }
-function saveArPrefs() { try { localStorage.setItem("pocchi-kobo-ar", JSON.stringify({ plate: AR_DATA.plate, marks: AR_DATA.marks, auto: AR_DATA.auto })); } catch { /* 覚えなくても困らない */ } }
+try { const v = JSON.parse(localStorage.getItem("pocchi-kobo-ar") || "null"); if (v && v.plate) AR_DATA.plate = v.plate; if (v && "marks" in v) AR_DATA.marks = !!v.marks; if (v && "auto" in v) AR_DATA.auto = !!v.auto; if (v && "tucked" in v) AR_DATA.tucked = !!v.tucked; } catch { /* はじめての人 */ }
+function saveArPrefs() { try { localStorage.setItem("pocchi-kobo-ar", JSON.stringify({ plate: AR_DATA.plate, marks: AR_DATA.marks, auto: AR_DATA.auto, tucked: AR_DATA.tucked })); } catch { /* 覚えなくても困らない */ } }
 const arActive = () => !AR.is("off");
 // 合わせたカメラで部品を描くか (切り抜いている間も、合わせ終わっていれば描く)
 const arHasPose = () => !!AR_DATA.pose && (AR.is("ready") || (AR.is("cropping") && AR_DATA.cropFrom === "ready"));
@@ -4918,6 +4930,8 @@ function syncArView() {
   $("ar-video").hidden = !on;
   $("ar-guide").hidden = !(cal || crop || AR.is("starting"));
   $("arbar").hidden = !ready;
+  $("arbar").classList.toggle("tucked", ready && AR_DATA.tucked);
+  $("arbar-tab").hidden = !(ready && AR_DATA.tucked);
   $("ar-cal-row").hidden = !cal;
   $("ar-crop-row").hidden = !crop;
   baseGroup.visible = !on;
@@ -5263,6 +5277,10 @@ function initAR() {
   $("ar-marks").checked = AR_DATA.marks;
   $("ar-marks").onchange = (e) => { AR_DATA.marks = e.target.checked; saveArPrefs(); syncArView(); };
   $("ar-exit").onclick = () => stopAR();
+  // 操作パネルを右にしまう / 出す (しまっても、重ねて見せる・追いかけるはそのまま)
+  const tuck = (on) => { AR_DATA.tucked = on; saveArPrefs(); syncArView(); };
+  $("arbar-hide").onclick = () => tuck(true);
+  $("arbar-tab").onclick = () => tuck(false);
   let facing = "environment";
   try { facing = localStorage.getItem("pocchi-kobo-facing") || "environment"; } catch { /* 既定は背面 */ }
   setArFacing(facing);

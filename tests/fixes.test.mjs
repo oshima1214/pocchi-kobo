@@ -18,3 +18,48 @@ test("shelf thumbnails stay light gray whatever the color", async () => {
     assert.equal(after, before);
   } finally { await close(); }
 });
+
+// AR を「合わせ終わった」ところまで進める (四隅は手で置く。自動で追うは切る)
+async function arReady(page) {
+  await page.evaluate(() => window.__pocchi.setStep("build"));
+  await page.click("#btn-ar");
+  await page.waitForFunction(() => document.body.dataset.uiAr === "calibrating", null, { timeout: 10000 });
+  await page.evaluate(() => {
+    const ar = window.__pocchi.ar;
+    ar.data.taps = [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]];
+    ar.finishCorners();
+  });
+  await page.waitForFunction(() => !document.getElementById("arbar").hidden, null, { timeout: 5000 });
+}
+const arStorage = () => savedParts(2, { "pocchi-kobo-step": "build", "pocchi-kobo-ar": JSON.stringify({ plate: [32, 32], marks: true, auto: false }) });
+
+test("AR panel tucks to the right and comes back", async () => {
+  const { page, close } = await openApp({ camera: true, storage: arStorage() });
+  try {
+    await arReady(page);
+    assert.equal(await shown(page, "#arbar-tab"), false);
+    await page.click("#arbar-hide");
+    await page.waitForTimeout(400);
+    assert.equal(await shown(page, "#arbar-tab"), true);
+    const vw = await page.evaluate(() => innerWidth);
+    const left = await page.$eval("#arbar", (e) => e.getBoundingClientRect().left);
+    assert.ok(left >= vw - 1 || !(await shown(page, "#arbar")), `arbar still on screen (left ${left})`);
+    const tab = await page.$eval("#arbar-tab", (e) => e.getBoundingClientRect());
+    assert.ok(tab.right >= vw - 40, "tab sits at the right edge");
+    await page.click("#arbar-tab");
+    await page.waitForTimeout(400);
+    assert.equal(await shown(page, "#arbar-tab"), false);
+    assert.ok((await page.$eval("#arbar", (e) => e.getBoundingClientRect().left)) < vw - 50);
+  } finally { await close(); }
+});
+
+test("AR panel remembers being tucked", async () => {
+  const { page, close } = await openApp({ camera: true, storage: arStorage() });
+  try {
+    await arReady(page);
+    await page.click("#arbar-hide");
+    await page.waitForTimeout(300);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("pocchi-kobo-ar")));
+    assert.equal(saved.tucked, true);
+  } finally { await close(); }
+});

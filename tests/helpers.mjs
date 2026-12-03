@@ -28,18 +28,27 @@ function serve() {
   return _server;
 }
 
-let _browser = null;
-async function browser() {
+let _browser = null, _camBrowser = null;
+async function browser(camera = false) {
+  if (camera) {  // 作り物のカメラ (AR のテスト用)
+    if (!_camBrowser) _camBrowser = chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
+    return await _camBrowser;
+  }
   if (!_browser) _browser = chromium.launch();
   return await _browser;
 }
-after(async () => { if (_browser) { const b = await _browser; _browser = null; await b.close(); } });
+after(async () => {
+  for (const p of [_browser, _camBrowser]) if (p) await (await p).close();
+  _browser = _camBrowser = null;
+});
 
 // アプリを開く。storage: 開く前に localStorage へ入れる {キー: 文字列}
-export async function openApp({ viewport = { width: 1300, height: 860 }, device = null, storage = null } = {}) {
+export async function openApp({ viewport = { width: 1300, height: 860 }, device = null, storage = null, camera = false } = {}) {
   const base = await serve();
-  const b = await browser();
-  const ctx = await b.newContext(device ? { ...devices[device], acceptDownloads: true } : { viewport, acceptDownloads: true });
+  const b = await browser(camera);
+  const opts = device ? { ...devices[device], acceptDownloads: true } : { viewport, acceptDownloads: true };
+  if (camera) opts.permissions = ["camera"];
+  const ctx = await b.newContext(opts);
   await ctx.route(/cdn\.jsdelivr\.net\/npm\/three@0\.160\.0\//, (r) => {
     const rel = r.request().url().split("three@0.160.0/")[1];
     r.fulfill({ path: path.join(ROOT, "node_modules/three", rel), contentType: "application/javascript" });
