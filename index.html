@@ -265,6 +265,7 @@ body.split-on .stage > :not(.split):not(#toasts):not(#busy):not(#drop) { display
 .pane-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 16px; text-align: center; color: var(--muted); font-weight: 700; pointer-events: none; }
 .pane-tag { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: var(--sun); color: #16181B; border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 800; box-shadow: var(--shadow); pointer-events: none; white-space: nowrap; }
 .pane-tag[hidden], .pane-empty[hidden] { display: none; }
+.pane.previewing { border: 3px dashed var(--sun); }  /* 確定前のプレビュー */
 .pane-tag { left: auto; right: 8px; top: 8px; bottom: auto; transform: none; }  /* 下は設定の画面が重なるので、右上に */
 /* 変換の設定: 作業台の上に重ねて、1 ページずつ */
 .cvw { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: min(760px, calc(100% - 20px)); max-height: 58%;
@@ -280,11 +281,17 @@ body.split-on .stage > :not(.split):not(#toasts):not(#busy):not(#drop) { display
 .cvw .box { border: 0; padding: 0; }
 .cvw .box > h4 { display: none; }
 .cvw-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
-.cvw-foot .pv-delta { flex: 1; margin: 0; }
-.cv-stats { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 12px;
-  background: var(--chip); border-radius: 999px; padding: 5px 14px; box-shadow: var(--shadow); font-size: 13px; white-space: nowrap; max-width: calc(100% - 16px); overflow: hidden; }
+.cvw-foot .pv-delta { margin: 0; }
+.cv-stats { display: flex; align-items: center; gap: 12px; background: var(--chip); border-radius: 999px; padding: 5px 14px;
+  font-size: 13px; white-space: nowrap; max-width: 100%; overflow: hidden; }
+.cv-bottom .cv-stats { box-shadow: var(--shadow); }
+.cvw-foot .cv-stats { background: var(--tray); border: 1px solid var(--line); }
+.cvw-info { flex: 1; min-width: 0; display: grid; gap: 4px; justify-items: start; }
+.cvw-info .pv-delta { font-size: 12px; }
+/* 確定した後: 中央下に 数・断面 と「変換し直す」 */
+.cv-bottom { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 5; display: grid; justify-items: center; gap: 8px; max-width: calc(100% - 16px); }
 .cv-stats .pv-stats { overflow: hidden; text-overflow: ellipsis; }
-.cv-redo { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 5; box-shadow: var(--shadow); }
+.cv-redo { box-shadow: var(--shadow); }
 .hud { position: absolute; left: 12px; top: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; pointer-events: none; }
 .chip { pointer-events: auto; background: var(--chip); border-radius: 999px; padding: 5px 12px; box-shadow: var(--shadow); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
 .chip.mode { background: var(--sun); color: #16181B; }
@@ -784,17 +791,19 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
             </section>
           </div>
           <div class="cvw-foot">
-            <p class="pv-delta" id="pv-delta" aria-live="polite"></p>
+            <div class="cvw-info"><p class="pv-delta" id="pv-delta" aria-live="polite"></p></div>
             <button class="btn" id="cvw-back" type="button">← 戻る</button>
             <button class="btn primary" id="cvw-next" type="button">次へ →</button>
             <button class="btn primary" id="cvw-confirm" type="button" hidden>確定</button>
           </div>
         </div>
-        <div class="cv-stats" id="cv-stats" hidden>
-          <span class="pv-stats" id="pv-stats"></span>
-          <label class="check"><input type="checkbox" id="pv-cut"><span>断面</span></label>
+        <div class="cv-bottom" id="cv-bottom">
+          <div class="cv-stats" id="cv-stats" hidden>
+            <span class="pv-stats" id="pv-stats"></span>
+            <label class="check"><input type="checkbox" id="pv-cut"><span>断面</span></label>
+          </div>
+          <button class="btn primary cv-redo" id="cv-redo" type="button" hidden>🔁 変換し直す</button>
         </div>
-        <button class="btn primary cv-redo" id="cv-redo" type="button" hidden>🔁 変換し直す</button>
       </div>
       <div class="ar-handles" id="ar-handles"></div>
       <div class="ar-cropbox" id="ar-cropbox" hidden></div>
@@ -5811,13 +5820,15 @@ function setCvPage(pg) {
 // 設定の画面を出す / しまう (しまったら、確定したモデルと「変換し直す」だけ)
 function showWizard(on) {
   $("cvw").hidden = !on;
+  if (on) $("cvw").querySelector(".cvw-info").prepend($("cv-stats"));
+  else $("cv-bottom").prepend($("cv-stats"));
   $("cvw-cancel").hidden = !(on && CV.group);
   $("cv-redo").hidden = on || !CV.group || S.step !== "convert";
   if (on) setCvPage("size");
 }
 // 「変換」を離れる: 予定していた・計算中のプレビューはやめる (確定していない設定は捨てる)
 function stopPreview() { clearTimeout(PV.timer); PV.seq++; PREVIEW.go("idle"); CV.dirty = false; }
-function leaveConvert() { stopPreview(); $("cvw").hidden = true; $("cv-redo").hidden = true; }
+function leaveConvert() { stopPreview(); showWizard(false); $("cv-redo").hidden = true; }
 // 確定: 初めてなら変換する。確定したものがあれば、設定が変わったときだけ作り直す (編集での直しが消えるなら確かめる)
 async function confirmConvert() {
   if (!CV.model) return;
@@ -5883,8 +5894,6 @@ function initPreview() {
   PV.mat = partMaterial.clone();
   PV.mat.side = THREE.DoubleSide;  // 断面から中が見えるように
   PV.ghostMat = new THREE.MeshBasicMaterial({ color: 0xd7141a, transparent: true, opacity: 0.35, depthWrite: false });
-  PV.ghostOutMat = PV.mat.clone();  // 確定前のプレビュー: 半透明
-  Object.assign(PV.ghostOutMat, { transparent: true, opacity: 0.4, depthWrite: false });
   for (const v of PV.views) v.renderer.localClippingEnabled = true;
   PV.src = new THREE.Group(); PV.src.matrixAutoUpdate = false;
   PV.out = new THREE.Group();
@@ -5951,8 +5960,9 @@ function showOut(parts, ghost = false) {
   $("cv-stats").hidden = !has;
   if (has) $("pv-stats").textContent = partsSummary(parts);
   $("pv-tag").hidden = !(has && ghost);
+  $("pane-out").classList.toggle("previewing", has && ghost);  // 確定前: 枠を黄色の点線に
   if (!has) { renderPreviewViews(); return; }
-  const mat = ghost ? PV.ghostOutMat : PV.mat;
+  const mat = PV.mat;  // プレビューも普通の色で描く (確定前かどうかは枠と札で見せる)
   const byPart = new Map();
   for (const q of parts) { if (!byPart.has(q.part)) byPart.set(q.part, []); byPart.get(q.part).push(q); }
   for (const [part, list] of byPart) {
@@ -6953,7 +6963,7 @@ function whenIdle(timeout = 20000) {
 window.__pocchi = { state: appState, whenIdle, machines: { gesture: GESTURE, preview: PREVIEW, clear: CLEAR, ar: AR }, cancelGesture,
   setMode, ar: { data: AR_DATA, solve: arSolve, applyPose: applyArPose, setCrop: setArCrop, cropToPlate: arCropToPlate, unwarp: arUnwarp, finishCorners: arFinishCorners, cover: arCover, toStage: arToStage, corners: arPlateCorners, camera },
   setStep: (id) => selectStep(id), setTab: (name) => selectStep(stepFromSaved(name, true, true)), openPane, closePane, showAll: () => { showAll(); refreshView(); refreshOrder(); },
-  S, convertOptions, steps, setLayer, setPiece, goZero, layerStep, pieceStep, togglePlay, runConvert, reconvert, openFiles, openSample,
+  S, convertOptions, previewOpacity: () => { const m = PV.out.children[0]; return m ? m.material.opacity : null; }, steps, setLayer, setPiece, goZero, layerStep, pieceStep, togglePlay, runConvert, reconvert, openFiles, openSample,
   exportZip, checkParts, undo, redo, addPart, moveSelected, rotateSelected, deleteSelected, duplicateSelected, setPlacing,
   placeTarget: () => placeTarget(), updateGhost, placeGhost, frameView, renderList, previewParts, convertModel, JSZip,
   DRAG, CV, renderer, detectSymmetry, voxelizeModel, setTool, selectWhere, selectConnected, replaceSelected, splitSelected,
