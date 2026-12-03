@@ -284,7 +284,7 @@ body.split-on .stage > :not(.split):not(#toasts):not(#busy):not(#drop) { display
 .cvw-foot .pv-delta { margin: 0; }
 .cv-stats { display: flex; align-items: center; gap: 12px; background: var(--chip); border-radius: 999px; padding: 5px 14px;
   font-size: 13px; white-space: nowrap; max-width: 100%; overflow: hidden; }
-.cv-bottom .cv-stats { box-shadow: var(--shadow); }
+.cv-bottom .cv-stats { display: none; }  /* 数・断面は変換の設定画面の中だけ (ひらく・確定した後は出さない) */
 .cvw-foot .cv-stats { background: var(--tray); border: 1px solid var(--line); }
 .cvw-info { flex: 1; min-width: 0; display: grid; gap: 4px; justify-items: start; }
 .cvw-info .pv-delta { font-size: 12px; }

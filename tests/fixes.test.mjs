@@ -192,7 +192,7 @@ test("after confirm only the models show, with a redo button at the bottom cente
   } finally { await close(); }
 });
 
-test("part, color and layer counts are always shown", async () => {
+test("counts show on every settings page, and only there", async () => {
   const { page: pg, close } = await openApp();
   try {
     await openWizard(pg);
@@ -204,8 +204,9 @@ test("part, color and layer counts are always shown", async () => {
     await pg.click("#cvw-tabs [data-page=parts]");
     await pg.click("#cvw-confirm");
     await pg.waitForFunction(() => window.__pk.S.parts.length > 0 && document.querySelector("#pv-tag").hidden, null, { timeout: 15000 });
-    assert.equal(await shown(pg, "#cv-stats"), true);
-    assert.match(await stats(), /\d+ パーツ.*\d+ 色.*\d+ 段/);
+    assert.equal(await shown(pg, "#cv-stats"), false, "not after the settings close");
+    await pg.click("#stepbar [data-step=open]");
+    assert.equal(await shown(pg, "#cv-stats"), false, "not in ひらく");
     await pg.click("#stepbar [data-step=edit]");
     assert.match(await pg.$eval("footer.status", (e) => e.textContent), /\d+ パーツ[\s\S]*\d+ 色[\s\S]*\d+ 段/);
   } finally { await close(); }
@@ -228,7 +229,7 @@ test("preview shows a yellow dashed frame, confirmed model a normal frame", asyn
   } finally { await close(); }
 });
 
-test("counts sit in the settings footer, and above the redo button after confirm", async () => {
+test("counts sit in the settings footer, and are gone after confirm", async () => {
   const { page: pg, close } = await openApp();
   try {
     await openWizard(pg);
@@ -240,10 +241,8 @@ test("counts sit in the settings footer, and above the redo button after confirm
     await pg.click("#cvw-tabs [data-page=parts]");
     await pg.click("#cvw-confirm");
     await pg.waitForFunction(() => window.__pk.S.parts.length > 0 && document.querySelector("#pv-tag").hidden, null, { timeout: 15000 });
-    assert.equal(await shown(pg, "#cv-stats"), true);
-    const st2 = await pg.$eval("#cv-stats", (e) => e.getBoundingClientRect());
-    const redo = await pg.$eval("#cv-redo", (e) => e.getBoundingClientRect());
-    assert.ok(st2.bottom <= redo.top + 1 && Math.abs((st2.left + st2.right) / 2 - (redo.left + redo.right) / 2) < 4, "just above the redo button");
+    assert.equal(await shown(pg, "#cv-stats"), false);
+    assert.equal(await shown(pg, "#cv-redo"), true);
   } finally { await close(); }
 });
 
