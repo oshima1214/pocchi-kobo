@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openApp, fixture } from "./helpers.mjs";
+import { openApp, fixture, cvShow, pressConfirm } from "./helpers.mjs";
 
 async function converted(page) {
   await page.setInputFiles("#file-open", fixture("house.mcstructure"));
   await page.waitForFunction(() => document.querySelector("#pane-src .pane-empty").hidden, null, { timeout: 10000 });
   await page.click("#stepbar [data-step=convert]");
   await page.waitForFunction(() => !document.querySelector("#pv-tag").hidden, null, { timeout: 10000 });
-  await page.click("#step-next");
+  await pressConfirm(page);
   await page.waitForFunction(() => window.__pk.S.parts.length > 0, null, { timeout: 10000 });
 }
 

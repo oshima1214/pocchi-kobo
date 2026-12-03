@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { openApp, savedParts, fixture } from "./helpers.mjs";
+import { openApp, savedParts, fixture, cvShow, pressConfirm } from "./helpers.mjs";
 
 const JSZip = createRequire(import.meta.url)("jszip");
 const nParts = (page) => page.evaluate(() => window.__pk.S.parts.length);
@@ -24,7 +24,7 @@ test("save and reopen pocchi", async () => {
     await page.waitForFunction(() => document.querySelector("#pane-src .pane-empty").hidden, null, { timeout: 10000 });
     await page.click("#stepbar [data-step=convert]");
     await page.waitForFunction(() => !document.querySelector("#pv-tag").hidden, null, { timeout: 10000 });
-    await page.click("#step-next");
+    await pressConfirm(page);
     await page.waitForFunction(() => window.__pk.S.parts.length > 0, null, { timeout: 10000 });
     await page.click("#stepbar [data-step=edit]");
     await page.evaluate(() => { const S = window.__pk.S; S.sel = new Set([S.parts[0].id]); window.__pocchi.deleteSelected(); });

@@ -265,6 +265,26 @@ body.split-on .stage > :not(.split):not(#toasts):not(#busy):not(#drop) { display
 .pane-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 16px; text-align: center; color: var(--muted); font-weight: 700; pointer-events: none; }
 .pane-tag { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: var(--sun); color: #16181B; border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 800; box-shadow: var(--shadow); pointer-events: none; white-space: nowrap; }
 .pane-tag[hidden], .pane-empty[hidden] { display: none; }
+.pane-tag { left: auto; right: 8px; top: 8px; bottom: auto; transform: none; }  /* 下は設定の画面が重なるので、右上に */
+/* 変換の設定: 作業台の上に重ねて、1 ページずつ */
+.cvw { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: min(760px, calc(100% - 20px)); max-height: 58%;
+  display: flex; flex-direction: column; background: var(--paper); border: 1.5px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); z-index: 5; }
+.cvw[hidden], .cv-stats[hidden], .cv-redo[hidden] { display: none; }
+.cvw-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.cvw-tabs { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; flex: 1; }
+.cvw-tabs button { border: 1.5px solid var(--line); border-radius: 999px; background: var(--tray); color: var(--ink); padding: 6px 14px; font-weight: 800; font-size: 14px; cursor: pointer; }
+.cvw-tabs button span { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%; background: var(--line); font-size: 12px; }
+.cvw-tabs button[aria-current="step"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.cvw-tabs button[aria-current="step"] span { background: var(--sun); color: #16181B; }
+.cvw #cv-form { overflow-y: auto; padding: 12px 14px; min-height: 0; }
+.cvw .box { border: 0; padding: 0; }
+.cvw .box > h4 { display: none; }
+.cvw-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.cvw-foot .pv-delta { flex: 1; margin: 0; }
+.cv-stats { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 12px;
+  background: var(--chip); border-radius: 999px; padding: 5px 14px; box-shadow: var(--shadow); font-size: 13px; white-space: nowrap; max-width: calc(100% - 16px); overflow: hidden; }
+.cv-stats .pv-stats { overflow: hidden; text-overflow: ellipsis; }
+.cv-redo { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 5; box-shadow: var(--shadow); }
 .hud { position: absolute; left: 12px; top: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; pointer-events: none; }
 .chip { pointer-events: auto; background: var(--chip); border-radius: 999px; padding: 5px 12px; box-shadow: var(--shadow); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
 .chip.mode { background: var(--sun); color: #16181B; }
@@ -362,7 +382,8 @@ dialog.wide { width: min(1180px, calc(100% - 24px)); }
 .cv-preview { position: sticky; top: 0; display: grid; gap: 8px; }
 .cv-opts { display: grid; gap: 16px; min-width: 0; }
 .cv-panel { display: grid; gap: 12px; min-width: 0; }
-#cv-unify[hidden], #cv-unify-to[hidden] { display: none; }
+#cv-unify, #cv-unify-to { display: none !important; }  /* 中の設定 (高さをそろえるか)。部品のセットで決まるので見せない */
+body.split-on .toasts { bottom: auto; top: 90px; }  /* 2 画面: 下の設定の画面に重ならないよう、上に出す */
 .pv-pane { position: relative; border-radius: var(--r); overflow: hidden; background: var(--stage); border: 1.5px solid var(--line); aspect-ratio: 16 / 9; max-height: 34vh; max-width: 100%; }
 .pv-pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .pv-label { position: absolute; left: 8px; top: 8px; background: var(--chip); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; box-shadow: var(--shadow); pointer-events: none; }
@@ -584,52 +605,8 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
 
         <!-- 2. 変換 -->
         <section class="panel" id="step-convert" data-step-panel hidden>
-          <p class="step-lead">3D モデルをレゴのブロックに置き換えます。大きさや使う部品を決めて「確定」を押してください。</p>
-          <div class="cv-panel" id="cv-form">
-      <p class="note" id="cv-file"></p>
-      <div class="box">
-        <h4>大きさ</h4>
-        <div class="row" id="cv-mc-row" hidden><label class="lbl" for="cv-mc-scale">1 ブロックの大きさ</label>
-          <select class="input grow" id="cv-mc-scale">
-            <option value="BLOCK_SMALL">1 ポッチ・ブリック 1 個の高さ (ほぼ立方体)</option>
-            <option value="BLOCK">2×2 ポッチ・プレート 5 枚の高さ (より立方体。部品は約 8 倍)</option>
-            <option value="SIZE">細かさで決める (一番長い辺のポッチ数)</option>
-          </select></div>
-        <div id="cv-res"></div>
-        <p class="dims" id="cv-dims"></p>
-      </div>
-      <div class="box">
-        <h4>変換のしかた</h4>
-        <label class="check"><input type="checkbox" id="cv-hollow"><span>中を空ける (表面だけ) <small class="hint">パーツ数を減らす。外から見た形は同じ</small></span></label>
-        <label class="check"><input type="checkbox" id="cv-basic"><span>色メニューの 13 色だけ使う <small class="hint">オフなら、今売られている主な 40 色から近い色を選ぶ</small></span></label>
-        <label class="check"><input type="checkbox" id="cv-bu"><span>下から積めるパーツだけにする <small class="hint">上の部品の下側に付けるしかないパーツを入れない。形の下側が少し欠ける</small></span></label>
-        <label class="check"><input type="checkbox" id="cv-sym"><span>左右で同じ形にそろえる <small class="hint" id="cv-sym-hint">形と部品の並べ方を鏡写しにする</small></span></label>
-        <select class="input" id="cv-sym-axis" aria-label="折り返す向き">
-          <option value="y">手前と奥を同じ形にする</option>
-          <option value="x">左と右を同じ形にする</option>
-        </select>
-        <div class="row"><label class="lbl" for="cv-smooth">なめらかにする</label>
-          <select class="input grow" id="cv-smooth"><option value="0">しない</option><option value="1">弱 (とげ・細い棒を削り、小さなくぼみを埋める)</option><option value="2">強 (1 マス厚の縁も削る)</option></select></div>
-        <p class="note" id="cv-both" hidden>両方オン: 表面を下から積めるよう、支えに要る中身は残します (中はほぼ空きません)</p>
-      </div>
-      <div class="box">
-        <h4>使うパーツ</h4>
-        <div class="row"><span class="lbl">まとめて選ぶ</span><div class="seg" id="cv-presets" role="group" aria-label="部品のセット"></div></div>
-        <input type="checkbox" id="cv-unify" hidden>
-        <select id="cv-unify-to" hidden><option value="PLATE">PLATE</option><option value="BRICK">BRICK</option></select>
-        <div id="cv-parts"></div>
-        <p class="note">1x1 を外すと、1 マスだけのすき間はとなりの空きにはみ出す 1x2 などで埋めます (形が少し太る)。それでも埋まらない 1 マスは空けたまま (中なら見えない。表面なら小さなくぼみになる)。</p>
-      </div>
-      <div class="box cv-view">
-        <h4>見え方</h4>
-        <div class="row pv-tools">
-          <label class="check"><input type="checkbox" id="pv-cut"><span>断面で見る <small class="hint">中を空けたときの中身が見える</small></span></label>
-        </div>
-        <p class="pv-stats" id="pv-stats"></p>
-        <p class="pv-delta" id="pv-delta" aria-live="polite"></p>
-        <p class="hint">ドラッグで回す・ホイール (2 本指) で拡大。2 つの画面は同じ向きで動きます。</p>
-      </div>
-          </div>
+          <p class="step-lead">3D モデルをレゴのブロックに置き換えます。作業台の上で大きさ・変換のしかた・使うパーツを順に選び、最後に「確定」を押してください。</p>
+          <p class="hint">設定は作業台の上で、ページを切り替えながら選びます。変換した後は、作業台の下の「変換し直す」で設定を変えられます。</p>
         </section>
 
         <!-- 3. 編集 -->
@@ -755,6 +732,69 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
           <span class="pane-tag" id="pv-tag" hidden>プレビュー (まだ確定していません)</span>
           <span class="pv-busy" id="pv-busy" hidden>計算中…</span>
           <p class="pane-empty">変換するとレゴのモデルが出ます</p></div>
+        <div class="cvw" id="cvw" hidden aria-label="変換の設定">
+          <div class="cvw-head">
+            <ol class="cvw-tabs" id="cvw-tabs">
+              <li><button type="button" data-page="size"><span>1</span>大きさ</button></li>
+              <li><button type="button" data-page="how"><span>2</span>変換のしかた</button></li>
+              <li><button type="button" data-page="parts"><span>3</span>使うパーツ</button></li>
+            </ol>
+            <button class="btn" id="cvw-cancel" type="button" hidden title="設定を変えずに閉じる">やめる</button>
+          </div>
+          <div class="cv-panel" id="cv-form">
+            <p class="note" id="cv-file"></p>
+            <section class="cvw-page" data-page="size">
+      <div class="box">
+        <h4>大きさ</h4>
+        <div class="row" id="cv-mc-row" hidden><label class="lbl" for="cv-mc-scale">1 ブロックの大きさ</label>
+          <select class="input grow" id="cv-mc-scale">
+            <option value="BLOCK_SMALL">1 ポッチ・ブリック 1 個の高さ (ほぼ立方体)</option>
+            <option value="BLOCK">2×2 ポッチ・プレート 5 枚の高さ (より立方体。部品は約 8 倍)</option>
+            <option value="SIZE">細かさで決める (一番長い辺のポッチ数)</option>
+          </select></div>
+        <div id="cv-res"></div>
+        <p class="dims" id="cv-dims"></p>
+      </div>
+            </section>
+            <section class="cvw-page" data-page="how" hidden>
+      <div class="box">
+        <h4>変換のしかた</h4>
+        <label class="check"><input type="checkbox" id="cv-hollow"><span>中を空ける (表面だけ) <small class="hint">パーツ数を減らす。外から見た形は同じ</small></span></label>
+        <label class="check"><input type="checkbox" id="cv-basic"><span>色メニューの 13 色だけ使う <small class="hint">オフなら、今売られている主な 40 色から近い色を選ぶ</small></span></label>
+        <label class="check"><input type="checkbox" id="cv-bu"><span>下から積めるパーツだけにする <small class="hint">上の部品の下側に付けるしかないパーツを入れない。形の下側が少し欠ける</small></span></label>
+        <label class="check"><input type="checkbox" id="cv-sym"><span>左右で同じ形にそろえる <small class="hint" id="cv-sym-hint">形と部品の並べ方を鏡写しにする</small></span></label>
+        <select class="input" id="cv-sym-axis" aria-label="折り返す向き">
+          <option value="y">手前と奥を同じ形にする</option>
+          <option value="x">左と右を同じ形にする</option>
+        </select>
+        <div class="row"><label class="lbl" for="cv-smooth">なめらかにする</label>
+          <select class="input grow" id="cv-smooth"><option value="0">しない</option><option value="1">弱 (とげ・細い棒を削り、小さなくぼみを埋める)</option><option value="2">強 (1 マス厚の縁も削る)</option></select></div>
+        <p class="note" id="cv-both" hidden>両方オン: 表面を下から積めるよう、支えに要る中身は残します (中はほぼ空きません)</p>
+      </div>
+            </section>
+            <section class="cvw-page" data-page="parts" hidden>
+      <div class="box">
+        <h4>使うパーツ</h4>
+        <div class="row"><span class="lbl">まとめて選ぶ</span><div class="seg" id="cv-presets" role="group" aria-label="部品のセット"></div></div>
+        <input type="checkbox" id="cv-unify" hidden>
+        <select id="cv-unify-to" hidden><option value="PLATE">PLATE</option><option value="BRICK">BRICK</option></select>
+        <div id="cv-parts"></div>
+        <p class="note">1x1 を外すと、1 マスだけのすき間はとなりの空きにはみ出す 1x2 などで埋めます (形が少し太る)。それでも埋まらない 1 マスは空けたまま (中なら見えない。表面なら小さなくぼみになる)。</p>
+      </div>
+            </section>
+          </div>
+          <div class="cvw-foot">
+            <p class="pv-delta" id="pv-delta" aria-live="polite"></p>
+            <button class="btn" id="cvw-back" type="button">← 戻る</button>
+            <button class="btn primary" id="cvw-next" type="button">次へ →</button>
+            <button class="btn primary" id="cvw-confirm" type="button" hidden>確定</button>
+          </div>
+        </div>
+        <div class="cv-stats" id="cv-stats" hidden>
+          <span class="pv-stats" id="pv-stats"></span>
+          <label class="check"><input type="checkbox" id="pv-cut"><span>断面</span></label>
+        </div>
+        <button class="btn primary cv-redo" id="cv-redo" type="button" hidden>🔁 変換し直す</button>
       </div>
       <div class="ar-handles" id="ar-handles"></div>
       <div class="ar-cropbox" id="ar-cropbox" hidden></div>
@@ -886,6 +926,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
 
   <footer class="status">
     <span>シーン内 <b id="st-parts">0</b> パーツ</span>
+    <span><b id="st-colors">0</b> 色・<b id="st-levels">0</b> 段</span>
     <span>選択 <b id="st-sel">0</b></span>
     <span id="st-size"></span>
     <span class="legal">LEGO® は LEGO Group の商標です。LEGO Group はこのアプリを後援・承認・推奨していません (非公式のファンツールです)。</span>
@@ -5337,6 +5378,8 @@ function refreshStatus() {
   $("empty").hidden = S.parts.length > 0;  // 何もないときの案内
   $("st-parts").textContent = S.parts.length;
   $("st-sel").textContent = S.sel.size;
+  $("st-colors").textContent = new Set(S.parts.map((q) => q.color)).size;
+  $("st-levels").textContent = steps().levels.length;
   if (S.parts.length) {
     const b = modelBox();
     const s = b.getSize(new THREE.Vector3());
@@ -5705,8 +5748,8 @@ function buildConvertDialog() {
   applyPreset("basic");  // はじめは基本の部品
   Object.assign(CV, { sync, markPreset });
   // 設定を変えたら、変換後のプレビューを作り直す
+  $("pv-cut").addEventListener("change", () => applyCut());
   $("cv-form").addEventListener("change", (e) => {
-    if (e.target.id === "pv-cut") { applyCut(); return; }
     if (e.target.id === "cv-sym") $("cv-sym-axis").hidden = !e.target.checked;
     if (e.target.id === "cv-hollow" && e.target.checked && !$("pv-cut").checked) {  // 中を空けたら断面で見せる
       $("pv-cut").checked = true; applyCut();
@@ -5714,6 +5757,13 @@ function buildConvertDialog() {
     schedulePreview();
   });
   $("cv-presets").addEventListener("click", () => schedulePreview());
+  // 設定のページ
+  for (const b of $$("#cvw-tabs [data-page]")) b.onclick = () => setCvPage(b.dataset.page);
+  $("cvw-next").onclick = () => setCvPage(CV_PAGES[Math.min(CV_PAGES.indexOf(CV.page) + 1, CV_PAGES.length - 1)]);
+  $("cvw-back").onclick = () => setCvPage(CV_PAGES[Math.max(CV_PAGES.indexOf(CV.page) - 1, 0)]);
+  $("cvw-confirm").onclick = () => confirmConvert();
+  $("cv-redo").onclick = () => showWizard(true);
+  $("cvw-cancel").onclick = () => { stopPreview(); enterConvert(); };  // 確定したものに戻して閉じる
 }
 // 「変換」に入った: 確定したモデルがあれば、その設定と結果を出す。なければ今の設定でプレビュー
 // CV.dirty: 右がプレビュー (確定前) か。確定したものと違う設定にすると true
@@ -5737,15 +5787,37 @@ function enterConvert() {
       showOut(parts, false);
       PV.box = modelBox(parts);
       frameSplit(PV.box);
-    } else schedulePreview(0);  // 変換した部品が残っていない: 今の設定でプレビュー (確定で作り直す)
+      showWizard(false);
+    } else { showWizard(true); schedulePreview(0); }  // 変換した部品が残っていない: 今の設定でプレビュー (確定で作り直す)
   } else {
     CV.updateRes(); syncMcScale();
+    showWizard(true);
     showPreviewModel(m);
   }
   refreshStepper();
 }
+// 設定のページ (size / how / parts)。確定は最後のページだけ
+const CV_PAGES = ["size", "how", "parts"];
+function setCvPage(pg) {
+  CV.page = pg;
+  for (const sec of $$("#cvw .cvw-page")) sec.hidden = sec.dataset.page !== pg;
+  for (const b of $$("#cvw-tabs [data-page]")) { if (b.dataset.page === pg) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); }
+  const i = CV_PAGES.indexOf(pg), last = i === CV_PAGES.length - 1;
+  $("cvw-back").hidden = i === 0;
+  $("cvw-next").hidden = last;
+  $("cvw-confirm").hidden = !last;
+  $("cv-form").scrollTop = 0;
+}
+// 設定の画面を出す / しまう (しまったら、確定したモデルと「変換し直す」だけ)
+function showWizard(on) {
+  $("cvw").hidden = !on;
+  $("cvw-cancel").hidden = !(on && CV.group);
+  $("cv-redo").hidden = on || !CV.group || S.step !== "convert";
+  if (on) setCvPage("size");
+}
 // 「変換」を離れる: 予定していた・計算中のプレビューはやめる (確定していない設定は捨てる)
 function stopPreview() { clearTimeout(PV.timer); PV.seq++; PREVIEW.go("idle"); CV.dirty = false; }
+function leaveConvert() { stopPreview(); $("cvw").hidden = true; $("cv-redo").hidden = true; }
 // 確定: 初めてなら変換する。確定したものがあれば、設定が変わったときだけ作り直す (編集での直しが消えるなら確かめる)
 async function confirmConvert() {
   if (!CV.model) return;
@@ -5760,6 +5832,7 @@ async function confirmConvert() {
   CV.group = sourceGroup();
   CV.dirty = false;
   if (CV.group) showOut(S.parts.filter((q) => q.group === CV.group), false);
+  showWizard(false);
   refreshStepper();
 }
 // 変換で作った部品の並び (動かした・色を変えた・消したを見分ける)
@@ -5863,12 +5936,20 @@ function showSource(model) {
   PV.src.matrixWorldNeedsUpdate = true;
   frameSplit(new THREE.Box3().setFromObject(PV.src));
 }
+// パーツ数・色数・段数
+function partsSummary(parts) {
+  const colors = new Set(parts.map((q) => q.color)).size;
+  const levels = new Set(parts.map((q) => roundTo(q.z - partHeight(q.part), 3))).size;
+  return `${parts.length} パーツ・${colors} 色・${levels} 段`;
+}
 // 右: レゴのモデル (null で空に)。ghost = 確定前のプレビュー (半透明 + 札)
 function showOut(parts, ghost = false) {
   initPreview();
   for (const c of [...PV.out.children]) { PV.out.remove(c); if (c.dispose) c.dispose(); }
   const has = !!(parts && parts.length);
   $("pane-out").querySelector(".pane-empty").hidden = has;
+  $("cv-stats").hidden = !has;
+  if (has) $("pv-stats").textContent = partsSummary(parts);
   $("pv-tag").hidden = !(has && ghost);
   if (!has) { renderPreviewViews(); return; }
   const mat = ghost ? PV.ghostOutMat : PV.mat;
@@ -6513,19 +6594,14 @@ function refreshStepper() {
   const prev = prevStep(S.step), next = nextStep(S.step);
   $("step-prev").hidden = !prev;
   $("step-next").hidden = !next;
-  if (S.step === "convert" && (CV.dirty || !CV.group)) {  // 変換: まだ確定していない
-    $("step-next").hidden = false;
-    $("step-next").textContent = "確定";
-    $("step-next").disabled = !CV.model;
-    $("step-next").classList.add("cv-confirm");
-  } else if (next) {
-    $("step-next").classList.remove("cv-confirm");
+  if (next) {
     $("step-next").textContent = `次へ：${stepInfo(next).label} →`;
-    $("step-next").disabled = !stepEnabled(next, ctx);
+    // 変換: 確定してから (作業台の上の「確定」で)
+    $("step-next").disabled = !stepEnabled(next, ctx) || (S.step === "convert" && (CV.dirty || !CV.group));
   }
 }
 function onLeaveStep(from, to) {
-  if (from === "convert") stopPreview();
+  if (from === "convert") leaveConvert();
   if (from === "build") {
     S.complete = false;
     if (arActive()) stopAR();  // AR のまま別の段階へは行かない (デジタルに戻してから移る)
@@ -6573,7 +6649,6 @@ function wire() {
   buildStepbar();
   $("step-prev").onclick = () => { const p = prevStep(S.step); if (p) selectStep(p); };
   $("step-next").onclick = () => {
-    if (S.step === "convert") { confirmConvert(); return; }
     const n = nextStep(S.step); if (n) selectStep(n);
   };
   // iPhone・iPad の Safari は .glb .ldr .stl などの拡張子を知らず、accept があるとそのファイルを選べない (灰色) 表示にする。

@@ -70,3 +70,16 @@ export function savedParts(n = 1, extra = {}) {
   const parts = Array.from({ length: n }, (_, i) => ({ id: i + 1, part: "3001.dat", color: 4, x: i * 80, y: -24, z: 0, rot: 0 }));
   return { "pocchi-kobo-v1": JSON.stringify({ parts, nextId: n + 1, groups: [] }), ...extra };
 }
+
+// 変換の設定画面: sel のある部品のページを出す (しまっていれば「変換し直す」で開く)
+export async function cvShow(page, sel) {
+  if (await page.$eval("#cvw", (e) => e.hidden)) await page.click("#cv-redo");
+  const pg = await page.$eval(sel, (e) => e.closest(".cvw-page").dataset.page);
+  await page.click(`#cvw-tabs [data-page=${pg}]`);
+}
+// 変換の設定画面の「確定」(最後のページにある)
+export async function pressConfirm(page) {
+  if (await page.$eval("#cvw", (e) => e.hidden)) await page.click("#cv-redo");
+  await page.click("#cvw-tabs [data-page=parts]");
+  await page.click("#cvw-confirm");
+}

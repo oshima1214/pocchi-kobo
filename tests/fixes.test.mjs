@@ -131,3 +131,82 @@ test("next button is not red until a model is opened", async () => {
     assert.notEqual(await bg("#step-next"), "rgb(215, 20, 26)");
   } finally { await close(); }
 });
+
+// house.mcstructure を開いて ②変換 へ (設定のページが作業台の上に出る)
+async function openWizard(page) {
+  await page.setInputFiles("#file-open", fixture("house.mcstructure"));
+  await page.waitForFunction(() => document.querySelector("#pane-src .pane-empty").hidden, null, { timeout: 10000 });
+  await page.click("#stepbar [data-step=convert]");
+  await page.waitForFunction(() => !document.querySelector("#pv-tag").hidden && document.querySelector("#pv-busy").hidden, null, { timeout: 15000 });
+}
+const page = (p) => p.evaluate(() => [...document.querySelectorAll("#cvw .cvw-page")].filter((e) => !e.hidden).map((e) => e.dataset.page).join(","));
+
+test("convert settings are three pages over the stage", async () => {
+  const { page: pg, close } = await openApp();
+  try {
+    await openWizard(pg);
+    assert.equal(await shown(pg, "#cvw"), true);
+    assert.ok(await pg.$eval("#cvw", (e) => !!e.closest("#split")), "wizard sits on the stage");
+    const tabs = await pg.$$eval("#cvw-tabs [data-page]", (b) => b.map((x) => x.textContent.replace(/^\s*\d\s*/, "").trim()));
+    assert.deepEqual(tabs, ["大きさ", "変換のしかた", "使うパーツ"]);
+    assert.equal(await page(pg), "size");
+    assert.equal(await pg.evaluate(() => !!document.getElementById("cv-form").closest("aside")), false, "settings are not in the side panel");
+  } finally { await close(); }
+});
+
+test("next and back move through pages, confirm only on the last", async () => {
+  const { page: pg, close } = await openApp();
+  try {
+    await openWizard(pg);
+    assert.equal(await shown(pg, "#cvw-confirm"), false);
+    await pg.click("#cvw-next");
+    assert.equal(await page(pg), "how");
+    assert.equal(await shown(pg, "#cvw-confirm"), false);
+    await pg.click("#cvw-next");
+    assert.equal(await page(pg), "parts");
+    assert.equal(await shown(pg, "#cvw-confirm"), true);
+    assert.equal(await shown(pg, "#cvw-next"), false);
+    await pg.click("#cvw-back");
+    assert.equal(await page(pg), "how");
+    await pg.click("#cvw-tabs [data-page=size]");
+    assert.equal(await page(pg), "size");
+  } finally { await close(); }
+});
+
+test("after confirm only the models show, with a redo button at the bottom center", async () => {
+  const { page: pg, close } = await openApp();
+  try {
+    await openWizard(pg);
+    await pg.click("#cvw-tabs [data-page=parts]");
+    await pg.click("#cvw-confirm");
+    await pg.waitForFunction(() => window.__pk.S.parts.length > 0 && document.querySelector("#pv-tag").hidden, null, { timeout: 15000 });
+    assert.equal(await shown(pg, "#cvw"), false);
+    assert.equal(await shown(pg, "#cv-redo"), true);
+    const sp = await pg.$eval("#split", (e) => e.getBoundingClientRect());
+    const b = await pg.$eval("#cv-redo", (e) => e.getBoundingClientRect());
+    assert.ok(Math.abs((b.left + b.right) / 2 - (sp.left + sp.right) / 2) < 4, "centered");
+    assert.ok(b.top > sp.top + sp.height * 0.7, "near the bottom");
+    await pg.click("#cv-redo");
+    assert.equal(await shown(pg, "#cvw"), true);
+    assert.equal(await page(pg), "size");
+  } finally { await close(); }
+});
+
+test("part, color and layer counts are always shown", async () => {
+  const { page: pg, close } = await openApp();
+  try {
+    await openWizard(pg);
+    const stats = () => pg.$eval("#cv-stats", (e) => e.textContent);
+    assert.equal(await shown(pg, "#cv-stats"), true);
+    assert.match(await stats(), /\d+ パーツ.*\d+ 色.*\d+ 段/);
+    await pg.click("#cvw-next");
+    assert.equal(await shown(pg, "#cv-stats"), true);
+    await pg.click("#cvw-tabs [data-page=parts]");
+    await pg.click("#cvw-confirm");
+    await pg.waitForFunction(() => window.__pk.S.parts.length > 0 && document.querySelector("#pv-tag").hidden, null, { timeout: 15000 });
+    assert.equal(await shown(pg, "#cv-stats"), true);
+    assert.match(await stats(), /\d+ パーツ.*\d+ 色.*\d+ 段/);
+    await pg.click("#stepbar [data-step=edit]");
+    assert.match(await pg.$eval("footer.status", (e) => e.textContent), /\d+ パーツ[\s\S]*\d+ 色[\s\S]*\d+ 段/);
+  } finally { await close(); }
+});

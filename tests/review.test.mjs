@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { openApp, savedParts, fixture } from "./helpers.mjs";
+import { openApp, savedParts, fixture, cvShow, pressConfirm } from "./helpers.mjs";
 
 const nParts = (page) => page.evaluate(() => window.__pk.S.parts.length);
 async function answerYesIfAsked(page) {
@@ -20,7 +20,7 @@ async function toConvertAndWait(page) {
   await page.waitForFunction(() => !document.querySelector("#pv-tag").hidden && document.querySelector("#pv-busy").hidden, null, { timeout: 15000 });
 }
 async function confirmNow(page) {
-  await page.click("#step-next");
+  await pressConfirm(page);
   await page.waitForFunction(() => window.__pk.S.parts.length > 0 && document.querySelector("#pv-tag").hidden, null, { timeout: 15000 });
 }
 
@@ -48,6 +48,7 @@ test("cached preview not reused for another model", async () => {
     await page.click("#stepbar [data-step=open]");
     await openSampleKey(page, "mushroom");
     await toConvertAndWait(page);
+    await cvShow(page, "#cv-sym");
     await page.uncheck("#cv-sym");
     await page.check("#cv-hollow");
     await page.waitForFunction(() => document.querySelector("#pv-busy").hidden, null, { timeout: 15000 });
@@ -58,10 +59,11 @@ test("cached preview not reused for another model", async () => {
     await page.waitForFunction(() => window.__pk.step === "edit" && !document.querySelector("#stepbar [data-step=convert]").disabled, null, { timeout: 15000 });
     await page.click("#stepbar [data-step=convert]");
     await page.waitForTimeout(500);
+    await cvShow(page, "#cv-sym");
     await page.uncheck("#cv-sym");
     await page.check("#cv-hollow");
     await page.waitForFunction(() => !document.querySelector("#pv-tag").hidden && document.querySelector("#pv-busy").hidden, null, { timeout: 15000 });
-    await page.click("#step-next");
+    await pressConfirm(page);
     await page.waitForFunction(() => document.querySelector("#pv-tag").hidden, null, { timeout: 15000 });
     const expected = await page.evaluate(() => window.__pocchi.convertModel(window.__pk.CV.model.root, window.__pk.CV.model.ext, window.__pocchi.convertOptions()).parts.length);
     assert.equal(await nParts(page), expected);
@@ -75,6 +77,7 @@ test("open step shows confirmed model, not a stale ghost", async () => {
     await page.waitForFunction(() => document.querySelector("#pane-src .pane-empty").hidden, null, { timeout: 10000 });
     await toConvertAndWait(page);
     await confirmNow(page);
+    await cvShow(page, "#cv-mc-scale");
     await page.selectOption("#cv-mc-scale", "BLOCK");
     await page.waitForFunction(() => !document.querySelector("#pv-tag").hidden, null, { timeout: 10000 });
     await page.click("#stepbar [data-step=open]");
@@ -109,7 +112,7 @@ test("confirm keeps hand-placed parts when converted parts were deleted", async 
     assert.equal(await nParts(page), 1);
     await page.click("#stepbar [data-step=convert]");
     await page.waitForTimeout(800);
-    await page.click("#step-next");
+    await pressConfirm(page);
     await page.waitForTimeout(300);
     await answerYesIfAsked(page);
     await page.waitForFunction(() => window.__pk.S.parts.length > 1, null, { timeout: 15000 });

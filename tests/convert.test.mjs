@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openApp, fixture } from "./helpers.mjs";
+import { openApp, fixture, cvShow, pressConfirm } from "./helpers.mjs";
 
 const nParts = (page) => page.evaluate(() => window.__pk.S.parts.length);
 const tagShown = (page) => page.$eval("#pv-tag", (e) => !e.hidden);
@@ -14,10 +14,11 @@ async function toConvert(page) {
   await page.waitForFunction(() => !document.querySelector("#pv-tag").hidden, null, { timeout: 10000 });
 }
 async function confirm(page) {
-  await page.click("#step-next");
+  await pressConfirm(page);
   await page.waitForFunction(() => window.__pk.S.parts.length > 0 && document.querySelector("#pv-tag").hidden, null, { timeout: 10000 });
 }
 async function changeScale(page, v) {
+  await cvShow(page, "#cv-mc-scale");
   await page.selectOption("#cv-mc-scale", v);
   await page.waitForFunction(() => !document.querySelector("#pv-tag").hidden && document.querySelector("#pv-busy").hidden, null, { timeout: 10000 });
 }
@@ -63,7 +64,7 @@ test("reconfirm after edit asks", async () => {
     await page.evaluate(() => { const S = window.__pk.S; S.sel = new Set([S.parts[0].id]); window.__pocchi.deleteSelected(); });
     await page.click("#stepbar [data-step=convert]");
     await changeScale(page, "BLOCK");
-    await page.click("#step-next");
+    await pressConfirm(page);
     await page.waitForSelector("#dlg-confirm[open]", { timeout: 5000 });
     await page.click("#dlg-confirm [data-answer=yes]");
     await page.waitForFunction(() => document.querySelector("#pv-tag").hidden, null, { timeout: 10000 });
@@ -96,6 +97,7 @@ test("leaving convert discards preview", async () => {
     await toConvert(page);
     await confirm(page);
     const n = await nParts(page);
+    await cvShow(page, "#cv-mc-scale");
     await page.selectOption("#cv-mc-scale", "BLOCK");
     await page.click("#stepbar [data-step=edit]");
     await page.waitForTimeout(1000);
