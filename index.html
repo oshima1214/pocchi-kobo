@@ -5492,17 +5492,18 @@ async function renderLayerBom() {
 
 // ---------------------------------------------------------------- 部品の棚・色
 let _thumbs = new Map();  // "部品|色" → 絵
-// 棚の絵を今の色で描く (色を変えるたびに。描いた色は覚えておく)
+// 棚の絵は、選んでいる色に関係なくいつも明るい灰色 (Light Bluish Grey) で描く
+const SHELF_COLOR = 71;
 let _thumbTimer = 0;
 function scheduleShelfThumbs() {
   clearTimeout(_thumbTimer);
   _thumbTimer = setTimeout(async () => {
-    const color = S.color;
+    const color = SHELF_COLOR;
     const rows = PARTS.map(([p]) => p).filter((p) => !_thumbs.has(p + "|" + color)).map((p) => ({ part: p, color, qty: 1 }));
     if (!rows.length) return renderShelf();
     try {
       for (const [k, v] of await renderPartImages(rows, 112)) _thumbs.set(k, v);
-      if (S.color === color) renderShelf();
+      renderShelf();
     } catch (e) { console.warn("thumbnails", e); }
   }, 150);
 }
@@ -5518,7 +5519,7 @@ function renderShelf() {
     b.type = "button"; b.className = "tile";
     b.setAttribute("aria-pressed", String(!S.ext && S.partChoice === part));
     b.title = `${partNameJa(part)} (${part.replace(".dat", "")})。選ぶと「置く」になります`;
-    const src = _thumbs.get(part + "|" + S.color) || _thumbs.get(part + "|1");
+    const src = _thumbs.get(part + "|" + SHELF_COLOR);
     const img = src ? Object.assign(document.createElement("img"), { src, alt: "" }) : Object.assign(document.createElement("span"), { className: "ph" });
     const t = document.createElement("b");
     t.textContent = shape === "round" ? "1x1 丸" : `${w}x${l}`;
@@ -5553,7 +5554,6 @@ function renderSwatches() {
   $("paint-dot").style.background = "#" + hex;  // 「色を変える」で塗る色
   $("item-color-dot").style.background = "#" + hex;
   $("item-color-name").textContent = colorJa(S.color);
-  scheduleShelfThumbs();  // 棚の絵を今の色で描き直す
 }
 function refreshExtChip() {
   $("ext-chip").hidden = !S.ext;
@@ -6792,7 +6792,7 @@ async function start() {
   refreshAll();
   frameView();
   loop();
-  scheduleShelfThumbs();  // 部品の棚の絵 (今の色で描く)
+  scheduleShelfThumbs();  // 部品の棚の絵 (明るい灰色で 1 回だけ描く)
   if (restored) await restoreSources();
   selectStep(savedStep ? stepFromSaved(savedStep, restored) : stepFromSaved(legacyTab, restored, true));
   if (restored) {
