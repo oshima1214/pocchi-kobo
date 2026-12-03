@@ -446,6 +446,8 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
 .arbar { padding-right: 44px; transition: transform .25s ease, opacity .25s ease; }
 .arbar.tucked { transform: translateX(calc(100% + 40px)); opacity: 0; pointer-events: none; }
 .ar-guide { transition: transform .25s ease, opacity .25s ease; padding-right: 44px; }
+.ar-found { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.ar-found span { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 3px solid var(--sun); border-radius: 50%; box-shadow: 0 0 0 2px rgb(0 0 0 / .45); }
 .ar-guide.tucked { transform: translateX(110vw); opacity: 0; pointer-events: none; }
 .arbar-hide { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--line);
   background: var(--paper); color: var(--ink); font-size: 20px; font-weight: 800; line-height: 1; cursor: pointer; }
@@ -815,6 +817,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         </div>
       </div>
       <div class="ar-handles" id="ar-handles"></div>
+      <div class="ar-found" id="ar-found" aria-hidden="true"></div>
       <div class="ar-cropbox" id="ar-cropbox" hidden></div>
       <div class="ar-guide" id="ar-guide" hidden>
         <button class="arbar-hide" id="ar-guide-hide" type="button" title="右にしまう" aria-label="案内をしまう">−</button>
@@ -1833,25 +1836,32 @@ function orderQuad(p) {
   return [...q.slice(s), ...q.slice(0, s)];
 }
 // ---- 赤く塗った四隅のポッチを、カメラの映像から見つける
-// rgba: 小さく縮めた映像 (ImageData.data)。赤い所のかたまりを探し、[{x, y, n}] (中心のピクセル位置と大きさ) を大きい順に返す
+// rgba: 縮めた映像 (ImageData.data)。赤い所のかたまりを探し、[{x, y, n}] (中心のピクセル位置と大きさ) を大きい順に返す
+// 実際の映像 (2026-12) では、塗った赤はくすんだピンク寄りの赤 (例 164,97,103) に映り、肌 (166,116,110) と鮮やかさが変わらない。
+// そこで赤の決まりは緩くし、かわりに次のものだけを残す:
+//   ・まわりの大半が赤っぽくない (肌の中の赤い所は、まわりも赤っぽいので外れる)
+//   ・縦長でない (床に置いた板のポッチは、カメラからは上下につぶれて見える。マウスのホイールは縦長なので外れる)
+//   ・肌の色でない: かたまりの平均が橙寄り (緑 > 青) なら外す。ただし鮮やかな赤 (照明で橙に寄った塗料) は残す
+//     (写真: 手は 緑 − 青 = +4〜+5、塗った点は −9)
 function findRedBlobs(rgba, w, h) {
   const N = w * h, mask = new Uint8Array(N);
   for (let i = 0, j = 0; i < N; i++, j += 4) {
-    const r = rgba[j], g = rgba[j + 1], b = rgba[j + 2], m = g > b ? g : b;
-    // 赤: 明るさがあり、緑・青よりはっきり強い (茶色・橙・肌色は落とす)
-    if (r >= 70 && r - m >= 45 && r - m >= 0.38 * r && g < r * 0.62) mask[i] = 1;
+    const r = rgba[j], g = rgba[j + 1], b = rgba[j + 2], m = g > b ? g : b, d = r - m;
+    if (r >= 60 && d >= 28 && d >= 0.2 * r) mask[i] = 1;
   }
+  // まわりの 1 ピクセルが「赤っぽくない」か (暗い机も、基礎板の色も入る)
+  const calm = (k) => { const j = k * 4, r = rgba[j], g = rgba[j + 1], b = rgba[j + 2], m = g > b ? g : b; return r - m < 15; };
   const lab = new Int32Array(N), stack = new Int32Array(N), out = [];
-  const minN = Math.max(3, Math.round(N * 0.00004)), maxN = Math.round(N * 0.03);
+  const minN = 2, maxN = Math.round(N * 0.03);
   let id = 0;
   for (let i = 0; i < N; i++) {
     if (!mask[i] || lab[i]) continue;
     id++;
-    let sp = 0, n = 0, sx = 0, sy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+    let sp = 0, n = 0, sx = 0, sy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, sr = 0, sg = 0, sb = 0;
     stack[sp++] = i; lab[i] = id;
     while (sp) {
       const k = stack[--sp], x = k % w, y = (k - x) / w;
-      n++; sx += x; sy += y;
+      n++; sx += x; sy += y; sr += rgba[k * 4]; sg += rgba[k * 4 + 1]; sb += rgba[k * 4 + 2];
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       if (x > 0 && mask[k - 1] && !lab[k - 1]) { lab[k - 1] = id; stack[sp++] = k - 1; }
       if (x < w - 1 && mask[k + 1] && !lab[k + 1]) { lab[k + 1] = id; stack[sp++] = k + 1; }
@@ -1861,6 +1871,20 @@ function findRedBlobs(rgba, w, h) {
     if (n < minN || n > maxN) continue;
     const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
     if (n / (bw * bh) < 0.3 || Math.max(bw, bh) > 4 * Math.min(bw, bh)) continue;  // 細長い・すかすか = ポッチではない
+    if (bh >= 4 && bh > 1.4 * bw) continue;  // 縦長 = 床に置いたポッチではない
+    const vivid = (sr - Math.max(sg, sb)) / sr >= 0.4;
+    if (!vivid && sg - sb > 2 * n) continue;  // 平均が橙寄りで鮮やかでもない = 肌
+    // まわりの輪 (かたまりの大きさの 3/4 ほど外側まで) を見る
+    const pad = Math.max(2, Math.ceil(Math.max(bw, bh) * 0.75));
+    let ok = 0, all = 0;
+    for (let y = Math.max(0, y0 - pad); y <= Math.min(h - 1, y1 + pad); y++) {
+      for (let x = Math.max(0, x0 - pad); x <= Math.min(w - 1, x1 + pad); x++) {
+        if (x >= x0 && x <= x1 && y >= y0 && y <= y1) continue;
+        all++;
+        if (calm(y * w + x)) ok++;
+      }
+    }
+    if (!all || ok / all < 0.6) continue;
     out.push({ x: sx / n + 0.5, y: sy / n + 0.5, n });
   }
   return out.sort((a, b) => b.n - a.n);
@@ -1879,6 +1903,9 @@ function pickCornerQuad(pts, minArea = 0) {
     for (let d = b + 1; d < c.length; d++) for (let e = d + 1; e < c.length; e++) {
       const q = orderQuad([c[a], c[b], c[d], c[e]]);
       if (!isConvexQuad(q)) continue;
+      // 大きさ (3 つめの数があれば) がそろっていない組は四隅ではない (赤い部品などが混じっている)
+      const ns = q.map((p) => p[2]).filter((v) => v > 0);
+      if (ns.length === 4 && Math.max(...ns) > 6 * Math.min(...ns)) continue;
       const A = quadArea(q);
       if (A > bestA) { bestA = A; best = q; }
     }
@@ -5006,6 +5033,7 @@ function syncArView() {
   $("ar-video").hidden = !on;
   $("ar-guide").hidden = !(cal || crop || AR.is("starting"));
   $("ar-guide").classList.toggle("tucked", cal && AR_DATA.guideTucked);
+  if (!cal || !AR_DATA.auto) { AR_DATA.found = []; $("ar-found").textContent = ""; }
   $("arbar").hidden = !ready;
   $("arbar").classList.toggle("tucked", ready && AR_DATA.tucked);
   $("arbar-tab").hidden = !((ready && AR_DATA.tucked) || (cal && AR_DATA.guideTucked));
@@ -5031,7 +5059,7 @@ function syncArView() {
 function refreshArGuide() {
   const n = AR_DATA.taps.length;
   $("ar-guide-text").textContent = n >= 4 ? "四隅がうまく合いません。押し直してください"
-    : AR_DATA.auto && !n ? "赤く塗った四隅のポッチを探しています… (基礎板全体を映してください)"
+    : AR_DATA.auto && !n ? `赤く塗った四隅のポッチを探しています… 見つけた赤い点: ${Math.min((AR_DATA.found || []).length, 99)} / 4 (基礎板全体を映してください)`
     : `基礎板の四隅を押してください (${n} / 4)`;
   $("ar-undo-tap").disabled = !n;
 }
@@ -5193,6 +5221,19 @@ function setArAuto(on, msg) {
   syncArView();
   startArTracking();
 }
+// 見つけた赤い点に印を付ける (四隅を合わせる前、自動で追うときだけ)
+function showArFound() {
+  const box = $("ar-found");
+  box.textContent = "";
+  if (!(AR.is("calibrating") && AR_DATA.auto)) return;
+  const c = arCover();
+  for (const p of (AR_DATA.found || []).slice(0, 12)) {
+    const [u, v] = arToStage(p, c);
+    const d = document.createElement("span");
+    d.style.left = u + "px"; d.style.top = v + "px";
+    box.append(d);
+  }
+}
 function startArTracking() {
   if (!_arTrack.raf && AR_DATA.auto && arActive()) _arTrack.raf = requestAnimationFrame(arTrackTick);
 }
@@ -5200,13 +5241,13 @@ function startArTracking() {
 function arDetectRed() {
   const v = $("ar-video");
   if (!v.videoWidth || v.readyState < 2) return null;
-  const W = 320, H = Math.max(1, Math.round(W * v.videoHeight / v.videoWidth));
+  const W = 640, H = Math.max(1, Math.round(W * v.videoHeight / v.videoWidth));  // 小さな点も拾えるよう、細かめに
   if (!_arTrack.cv) { _arTrack.cv = document.createElement("canvas"); }
   const cv = _arTrack.cv;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; _arTrack.ctx = cv.getContext("2d", { willReadFrequently: true }); }
   _arTrack.ctx.drawImage(v, 0, 0, W, H);
   const blobs = findRedBlobs(_arTrack.ctx.getImageData(0, 0, W, H).data, W, H);
-  return { pts: blobs.map((b) => [b.x / W, b.y / H]), aspect: v.videoWidth / v.videoHeight };
+  return { pts: blobs.map((b) => [b.x / W, b.y / H, b.n]), aspect: v.videoWidth / v.videoHeight };
 }
 function arTrackTick(now) {
   _arTrack.raf = 0;
@@ -5217,10 +5258,13 @@ function arTrackTick(now) {
   const det = arDetectRed();
   if (!det) return;
   // 縦横をそろえた単位 (映像の高さ = 1) で比べる
-  const A = det.aspect, toSq = (p) => [p[0] * A, p[1]], fromSq = (p) => [p[0] / A, p[1]];
+  const A = det.aspect, toSq = (p) => [p[0] * A, p[1], p[2]], fromSq = (p) => [p[0] / A, p[1]];
   const pts = det.pts.map(toSq);
   if (AR.is("calibrating")) {
     if (AR_DATA.taps.length) return;  // 手で押している途中
+    AR_DATA.found = det.pts;  // 見つけた赤い点 (映像の 0〜1)。数と印を出す
+    showArFound();
+    refreshArGuide();
     const q = pickCornerQuad(pts, 0.004);
     // 3 回続けて同じ所に見えたら合わせる (たまたま赤い物が映っただけで合わせない)
     if (q && _arTrack.cand && q.every((p, i) => Math.hypot(p[0] - _arTrack.cand[i][0], p[1] - _arTrack.cand[i][1]) < 0.03)) _arTrack.seen++;
@@ -6985,7 +7029,7 @@ function whenIdle(timeout = 20000) {
 window.__pocchi = { state: appState, whenIdle, machines: { gesture: GESTURE, preview: PREVIEW, clear: CLEAR, ar: AR }, cancelGesture,
   setMode, ar: { data: AR_DATA, solve: arSolve, applyPose: applyArPose, setCrop: setArCrop, cropToPlate: arCropToPlate, unwarp: arUnwarp, finishCorners: arFinishCorners, cover: arCover, toStage: arToStage, corners: arPlateCorners, camera },
   setStep: (id) => selectStep(id), setTab: (name) => selectStep(stepFromSaved(name, true, true)), openPane, closePane, showAll: () => { showAll(); refreshView(); refreshOrder(); },
-  S, convertOptions, previewOpacity: () => { const m = PV.out.children[0]; return m ? m.material.opacity : null; }, steps, setLayer, setPiece, goZero, layerStep, pieceStep, togglePlay, runConvert, reconvert, openFiles, openSample,
+  S, convertOptions, findRedBlobs, pickCornerQuad, previewOpacity: () => { const m = PV.out.children[0]; return m ? m.material.opacity : null; }, steps, setLayer, setPiece, goZero, layerStep, pieceStep, togglePlay, runConvert, reconvert, openFiles, openSample,
   exportZip, checkParts, undo, redo, addPart, moveSelected, rotateSelected, deleteSelected, duplicateSelected, setPlacing,
   placeTarget: () => placeTarget(), updateGhost, placeGhost, frameView, renderList, previewParts, convertModel, JSZip,
   DRAG, CV, renderer, detectSymmetry, voxelizeModel, setTool, selectWhere, selectConnected, replaceSelected, splitSelected,

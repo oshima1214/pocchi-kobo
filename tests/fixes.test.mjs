@@ -307,3 +307,13 @@ for (const [w, h, tag] of [[1300, 860, "desktop"], [375, 812, "phone"]]) {
     } finally { await close(); }
   });
 }
+
+test("auto tracking says how many red dots it sees", async () => {
+  const { page, close } = await openApp({ camera: true, storage: savedParts(2, { "pocchi-kobo-step": "build" }) });
+  try {
+    await arCalibrating(page);
+    await page.check("#ar-auto2");
+    await page.waitForFunction(() => /見つけた赤い点: \d+ \/ 4/.test(document.getElementById("ar-guide-text").textContent), null, { timeout: 5000 });
+    assert.match(await page.textContent("#ar-guide-text"), /見つけた赤い点: 0 \/ 4/);
+  } finally { await close(); }
+});
