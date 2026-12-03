@@ -441,6 +441,8 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
 .arbar .row { gap: 6px; }
 .arbar { padding-right: 44px; transition: transform .25s ease, opacity .25s ease; }
 .arbar.tucked { transform: translateX(calc(100% + 40px)); opacity: 0; pointer-events: none; }
+.ar-guide { transition: transform .25s ease, opacity .25s ease; }
+.ar-guide.tucked { transform: translateX(110vw); opacity: 0; pointer-events: none; }
 .arbar-hide { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--line);
   background: var(--paper); color: var(--ink); font-size: 20px; font-weight: 800; line-height: 1; cursor: pointer; }
 .arbar-tab { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 6; border: 0; border-radius: 12px 0 0 12px;
@@ -811,7 +813,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <b id="ar-guide-text">基礎板の四隅を押してください (0 / 4)</b>
         <div class="ar-rows" id="ar-cal-row">
           <p class="hint">四隅のポッチを赤く塗った基礎板なら、映すだけで自動で合わせ、動かしても追いかけます。塗っていないときは、四隅のかどを 1 つずつ押します (順番は自由。押して合わせたときは、合わせた後にカメラと基礎板を動かさないでください)。基礎板が小さく映るときは「切り抜く」で広げると押しやすくなります。</p>
-          <div class="row"><label class="check"><input type="checkbox" id="ar-auto2" checked><span>赤い四隅を自動で追う</span></label></div>
+          <div class="row"><label class="check"><input type="checkbox" id="ar-auto2"><span>赤い四隅を自動で追う</span></label></div>
           <div class="row"><select class="input grow" id="ar-plate" aria-label="基礎板の大きさ"></select><button class="btn" id="ar-crop2" type="button">切り抜く</button><button class="btn" id="ar-uncrop2" type="button" hidden>全体に戻す</button><button class="btn" id="ar-undo-tap" type="button">1 つ戻す</button><button class="btn" id="ar-cancel" type="button">やめる</button></div>
         </div>
         <div class="row"><button class="btn" id="ar-flip2" type="button" title="背面のカメラと前面のカメラ (インカメラ) を切り替える">カメラ切替 (前面 / 背面)</button></div>
@@ -827,7 +829,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
           <button class="btn" id="ar-crop-plate" type="button" title="基礎板のまわりだけを大きく見せる">基礎板の所だけ</button>
           <button class="btn" id="ar-uncrop" type="button" hidden>全体に戻す</button>
           <label class="check"><input type="checkbox" id="ar-marks" checked><span>目印</span></label>
-          <label class="check"><input type="checkbox" id="ar-auto" checked><span>赤い四隅を自動で追う</span></label>
+          <label class="check"><input type="checkbox" id="ar-auto"><span>赤い四隅を自動で追う</span></label>
           <button class="btn" id="ar-flip" type="button" title="背面のカメラと前面のカメラ (インカメラ) を切り替える">カメラ切替</button>
           <button class="btn" id="ar-redo" type="button">合わせ直す</button>
           <button class="btn" id="ar-exit" type="button">デジタルに戻る</button>
@@ -4839,11 +4841,12 @@ const AR_DATA = {
   camMatrix: new THREE.Matrix4(),
   view: null,       // three.js のカメラの画角・ずれ { fov, aspect, fullW, fullH, x, y, W, H }
   warp: null, warpInv: null,  // 四隅をぴったり合わせるための、描いた絵の小さな変形 (作業台の px → px)
-  auto: true,       // 赤く塗った四隅のポッチを自動で見つけ、カメラや基礎板が動いたら追いかける
+  auto: false,      // 赤く塗った四隅のポッチを自動で見つけ、カメラや基礎板が動いたら追いかける (AR を始めるたびにオフから)
+  guideTucked: false,  // 四隅を合わせる前の案内パネルを右にしまっているか (自動で追うをオンにするとしまう)
   tucked: false,    // 操作パネルを右にしまっているか
   ref: "corner",    // taps が指すもの: "corner" = 基礎板のかど (手で押した)、"stud" = 四隅のポッチの真ん中 (自動で見つけた)
 };
-try { const v = JSON.parse(localStorage.getItem("pocchi-kobo-ar") || "null"); if (v && v.plate) AR_DATA.plate = v.plate; if (v && "marks" in v) AR_DATA.marks = !!v.marks; if (v && "auto" in v) AR_DATA.auto = !!v.auto; if (v && "tucked" in v) AR_DATA.tucked = !!v.tucked; } catch { /* はじめての人 */ }
+try { const v = JSON.parse(localStorage.getItem("pocchi-kobo-ar") || "null"); if (v && v.plate) AR_DATA.plate = v.plate; if (v && "marks" in v) AR_DATA.marks = !!v.marks; if (v && "tucked" in v) AR_DATA.tucked = !!v.tucked; } catch { /* はじめての人 */ }
 function saveArPrefs() { try { localStorage.setItem("pocchi-kobo-ar", JSON.stringify({ plate: AR_DATA.plate, marks: AR_DATA.marks, auto: AR_DATA.auto, tucked: AR_DATA.tucked })); } catch { /* 覚えなくても困らない */ } }
 const arActive = () => !AR.is("off");
 // 合わせたカメラで部品を描くか (切り抜いている間も、合わせ終わっていれば描く)
@@ -4994,9 +4997,10 @@ function syncArView() {
   for (const b of $$("button[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === (on ? "ar" : "digital")));
   $("ar-video").hidden = !on;
   $("ar-guide").hidden = !(cal || crop || AR.is("starting"));
+  $("ar-guide").classList.toggle("tucked", cal && AR_DATA.guideTucked);
   $("arbar").hidden = !ready;
   $("arbar").classList.toggle("tucked", ready && AR_DATA.tucked);
-  $("arbar-tab").hidden = !(ready && AR_DATA.tucked);
+  $("arbar-tab").hidden = !((ready && AR_DATA.tucked) || (cal && AR_DATA.guideTucked));
   $("ar-cal-row").hidden = !cal;
   $("ar-crop-row").hidden = !crop;
   baseGroup.visible = !on;
@@ -5169,6 +5173,7 @@ function arFinishCorners() {
 const _arTrack = { cv: null, ctx: null, last: 0, cand: null, seen: 0, raf: 0 };
 function setArAuto(on, msg) {
   AR_DATA.auto = !!on;
+  AR_DATA.guideTucked = AR_DATA.auto;  // 自動で追う間は、大きな案内は右にしまう (つまみで出せる)
   for (const id of ["ar-auto", "ar-auto2"]) $(id).checked = AR_DATA.auto;
   saveArPrefs();
   _arTrack.cand = null; _arTrack.seen = 0; AR_DATA.lost = 0;
@@ -5178,6 +5183,7 @@ function setArAuto(on, msg) {
   }
   if (AR.is("calibrating")) refreshArGuide();
   if (AR.is("ready")) refreshArBar();
+  syncArView();
   startArTracking();
 }
 function startArTracking() {
@@ -5264,6 +5270,8 @@ async function startAR() {
     await v.play().catch(() => {});
     if (!v.videoWidth) await new Promise((r) => { v.onloadedmetadata = r; setTimeout(r, 1500); });
     AR_DATA.taps = []; AR_DATA.pose = null; AR_DATA.lockF = null; AR_DATA.crop = [0, 0, 1, 1];
+    AR_DATA.auto = false; AR_DATA.guideTucked = false;  // 自動で追うは、始めるたびにオフから
+    for (const id of ["ar-auto", "ar-auto2"]) $(id).checked = false;
     AR_DATA.ref = "corner"; AR_DATA.lost = 0; _arTrack.cand = null; _arTrack.seen = 0;
     AR.go("calibrating");
     startArTracking();
@@ -5345,7 +5353,10 @@ function initAR() {
   // 操作パネルを右にしまう / 出す (しまっても、重ねて見せる・追いかけるはそのまま)
   const tuck = (on) => { AR_DATA.tucked = on; saveArPrefs(); syncArView(); };
   $("arbar-hide").onclick = () => tuck(true);
-  $("arbar-tab").onclick = () => tuck(false);
+  $("arbar-tab").onclick = () => {
+    if (AR.is("calibrating")) { AR_DATA.guideTucked = false; syncArView(); }
+    else tuck(false);
+  };
   let facing = "environment";
   try { facing = localStorage.getItem("pocchi-kobo-facing") || "environment"; } catch { /* 既定は背面 */ }
   setArFacing(facing);

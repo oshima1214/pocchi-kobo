@@ -246,3 +246,38 @@ test("counts sit in the settings footer, and above the redo button after confirm
     assert.ok(st2.bottom <= redo.top + 1 && Math.abs((st2.left + st2.right) / 2 - (redo.left + redo.right) / 2) < 4, "just above the redo button");
   } finally { await close(); }
 });
+
+// AR を始めて、四隅を合わせる前 (案内パネルが出ている) まで
+async function arCalibrating(page) {
+  await page.evaluate(() => window.__pocchi.setStep("build"));
+  await page.click("#stepbar [data-step=build]");
+  await page.click("#btn-ar");
+  await page.waitForFunction(() => document.body.dataset.uiAr === "calibrating", null, { timeout: 10000 });
+}
+
+test("auto tracking starts off, even if it was on last time", async () => {
+  const { page, close } = await openApp({ camera: true, storage: savedParts(2, { "pocchi-kobo-step": "build", "pocchi-kobo-ar": JSON.stringify({ plate: [32, 32], marks: true, auto: true }) }) });
+  try {
+    await arCalibrating(page);
+    assert.equal(await page.$eval("#ar-auto2", (c) => c.checked), false);
+    assert.equal(await page.evaluate(() => window.__pocchi.ar.data.auto), false);
+  } finally { await close(); }
+});
+
+test("turning auto tracking on tucks the guide to the right", async () => {
+  const { page, close } = await openApp({ camera: true, storage: savedParts(2, { "pocchi-kobo-step": "build" }) });
+  try {
+    await arCalibrating(page);
+    assert.equal(await shown(page, "#ar-guide"), true);
+    await page.check("#ar-auto2");
+    await page.waitForTimeout(400);
+    const vw = await page.evaluate(() => innerWidth);
+    const left = await page.$eval("#ar-guide", (e) => e.getBoundingClientRect().left);
+    assert.ok(left >= vw - 1 || !(await shown(page, "#ar-guide")), `guide still on screen (left ${left})`);
+    assert.equal(await shown(page, "#arbar-tab"), true);
+    await page.click("#arbar-tab");
+    await page.waitForTimeout(400);
+    assert.ok((await page.$eval("#ar-guide", (e) => e.getBoundingClientRect().left)) < vw - 50);
+    assert.equal(await shown(page, "#arbar-tab"), false);
+  } finally { await close(); }
+});
