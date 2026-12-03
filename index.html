@@ -266,6 +266,9 @@ body.split-on .stage > :not(.split):not(#toasts):not(#busy):not(#drop) { display
 /* 5. 組み立てる: 作業台を広く、下に大きな段送り */
 @media (min-width: 861px) { body[data-ui-step="build"] .main { grid-template-columns: 260px minmax(0, 1fr); } }
 .side-foot { background: var(--paper); border-top: 1px solid var(--line); }
+/* 左の欄を閉じている: 作業台を幅いっぱい (スマホは画面の下まで) に */
+body.side-closed .side { display: none; }
+body.side-closed .main, body.side-closed[data-ui-step] .main { grid-template-columns: minmax(0, 1fr); }
 .buildctl { display: grid; gap: 8px; padding: 10px 12px 0; }
 .buildctl[hidden] { display: none; }
 .buildctl .bb-mode { justify-self: center; }
@@ -482,6 +485,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
   .stepbar button[aria-current="step"] { background: var(--paper); color: var(--ink); border-top-color: var(--brick); }
   .stepbar button[aria-current="step"] .sn { background: var(--brick); color: #fff; border: 0; }
   .side-foot { position: sticky; bottom: calc(58px + env(safe-area-inset-bottom, 0px)); z-index: 3; }
+  body.side-closed .stage { height: calc(100svh - 130px - env(safe-area-inset-bottom, 0px)); }
   .topnav .tbtn.icon { width: 36px; padding: 0; }
   #btn-undo, #btn-redo { display: none; }  /* スマホでは「動かす」欄の戻す・やり直すを使う */
   /* お知らせは作業台の右上に小さく */
@@ -6472,9 +6476,21 @@ function buildStepbar() {
     const sl = document.createElement("span"); sl.className = "sl"; sl.textContent = st.label;
     const ss = document.createElement("span"); ss.className = "ss"; ss.textContent = st.short;
     b.append(sn, sl, ss);
-    b.onclick = () => selectStep(st.id);
+    b.onclick = () => {
+      if (S.step === st.id && S.sideOpen) { setSideOpen(false); return; }  // 開いている段階をもう一度: 閉じる
+      selectStep(st.id);
+      if (S.step === st.id) setSideOpen(true);
+    };
     li.append(b); bar.append(li);
   });
+}
+// 左の欄を開く / 閉じる (起動したときは閉じている。上のメニューで開く)
+function setSideOpen(on) {
+  S.sideOpen = on;
+  document.body.classList.toggle("side-closed", !on);
+  for (const b of $$("#stepbar button[data-step]")) b.setAttribute("aria-expanded", String(on && b.dataset.step === S.step));
+  resize();
+  if (document.body.classList.contains("split-on")) requestAnimationFrame(renderPreviewViews);
 }
 // 段階バーのボタンを押せるか・今どこか、「次へ / 戻る」の文字を今の状態に合わせる
 function refreshStepper() {
@@ -6787,6 +6803,7 @@ function setupSplash() {
 }
 async function start() {
   setupSplash();
+  setSideOpen(false);  // はじめは左の欄を出さない
   // 状態の初期値を body の data-* に出す (この後は、変わるたびに各状態機械・関数が書き換える)
   for (const [k, v] of Object.entries({ gesture: GESTURE.state, tool: S.tool, pane: "", busy: "0", view: "all", playing: "0", step: "open" })) setUi(k, v);
   $("split").dataset.preview = PREVIEW.state;

@@ -22,6 +22,7 @@ test("shelf thumbnails stay light gray whatever the color", async () => {
 // AR を「合わせ終わった」ところまで進める (四隅は手で置く。自動で追うは切る)
 async function arReady(page) {
   await page.evaluate(() => window.__pocchi.setStep("build"));
+  await page.click("#stepbar [data-step=build]");  // 左の欄を開く
   await page.click("#btn-ar");
   await page.waitForFunction(() => document.body.dataset.uiAr === "calibrating", null, { timeout: 10000 });
   await page.evaluate(() => {
@@ -61,5 +62,47 @@ test("AR panel remembers being tucked", async () => {
     await page.waitForTimeout(300);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("pocchi-kobo-ar")));
     assert.equal(saved.tucked, true);
+  } finally { await close(); }
+});
+
+test("side panel is closed at start and the stage is full width", async () => {
+  const { page, close } = await openApp();
+  try {
+    assert.equal(await shown(page, "aside.side"), false);
+    const w = await page.$eval("#stage", (e) => e.getBoundingClientRect().width);
+    assert.ok(w > 1250, `stage width ${w}`);
+  } finally { await close(); }
+});
+
+test("clicking a step opens the side panel, the same step again closes it", async () => {
+  const { page, close } = await openApp();
+  try {
+    await page.click("#stepbar [data-step=open]");
+    assert.equal(await shown(page, "aside.side"), true);
+    assert.equal(await shown(page, "#step-open"), true);
+    await page.click("#stepbar [data-step=open]");
+    assert.equal(await shown(page, "aside.side"), false);
+  } finally { await close(); }
+});
+
+test("clicking another step keeps the side panel open", async () => {
+  const { page, close } = await openApp();
+  try {
+    await page.click("#stepbar [data-step=open]");
+    await page.click("#stepbar [data-step=edit]");
+    assert.equal(await shown(page, "aside.side"), true);
+    assert.equal(await shown(page, "#step-edit"), true);
+    assert.equal(await page.evaluate(() => window.__pk.step), "edit");
+  } finally { await close(); }
+});
+
+test("phone: side panel closed at start, opens from the bottom menu", async () => {
+  const { page, close } = await openApp({ viewport: { width: 375, height: 812 } });
+  try {
+    assert.equal(await shown(page, "aside.side"), false);
+    const h = await page.$eval("#stage", (e) => e.getBoundingClientRect().height);
+    assert.ok(h > 500, `stage height ${h}`);
+    await page.click("#stepbar [data-step=open]");
+    assert.equal(await shown(page, "aside.side"), true);
   } finally { await close(); }
 });

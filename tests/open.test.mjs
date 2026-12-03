@@ -51,6 +51,7 @@ test("ldr replaces instead of adding", async () => {
 test("free build goes to edit", async () => {
   const { page, close } = await openApp();
   try {
+    await page.click("#stepbar [data-step=open]");  // 左の欄を開く
     await page.click("#btn-freebuild");
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => window.__pk.step), "edit");
