@@ -107,6 +107,15 @@ button, input, select { font: inherit; color: inherit; }
 .menu-list small { color: var(--muted); display: block; }
 
 /* ---- タイトル画面: 3 秒ほど出して消える (押すとすぐ消える) */
+/* ひらく: 3 つのはじめ方を、同じ見た目のカードで並べる */
+.choice-q { margin: 4px 0 10px; font-family: var(--font-display); font-weight: 800; font-size: 15px; }
+.choice { border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; margin: 0 0 12px; background: var(--paper); display: grid; gap: 8px; }
+.choice h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 800; font-size: 17px; }
+.choice .ci { font-size: 22px; line-height: 1; }
+.choice .hint { margin: 0; }
+.choice-btn { font-weight: 800; }
+/* 押せない「次へ」は灰色 (赤は押せるときだけ) */
+#step-next:disabled { background: var(--tray); border-color: var(--line); color: var(--muted); }
 .step-lead { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--pt-bg); border: 1px solid var(--pt-bd); color: var(--ink); font-weight: 700; font-size: 14px; line-height: 1.6; }
 .cf-text { margin: 4px 0; font-weight: 700; line-height: 1.7; }
 .splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--sun); color: #16181B; cursor: pointer;
@@ -555,19 +564,21 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <!-- 1. ひらく -->
         <section class="panel" id="step-open" data-step-panel>
           <p class="step-lead">ブロックにしたい 3D モデルか、保存したファイル (.pocchi) を選びます。サンプルや、何もないところから作ることもできます。</p>
-          <div class="sec">
-            <h3>3D モデルをひらく</h3>
-            <p class="hint">ブロックにしたい 3D モデルのファイルを選びます。.glb / .gltf / .obj / .fbx / .stl / .ply と、Minecraft 統合版のストラクチャー (.mcstructure) が読めます。.obj の色や .gltf の外部ファイルは、関係するファイル (.mtl・画像・.bin) も一緒に選んでください。作業台にファイルを落としても読み込めます。</p>
-            <button class="btn primary block big" id="btn-open" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>3D モデルをひらく</button>
+          <p class="choice-q">はじめ方を 1 つ選んでください</p>
+          <div class="choice">
+            <h3><span class="ci" aria-hidden="true">📂</span>自分の 3D モデルをひらく</h3>
+            <p class="hint">.glb .gltf .obj .fbx .stl .ply、Minecraft の .mcstructure、保存した .pocchi が開けます。作業台にファイルを落としても開けます。</p>
+            <button class="btn block choice-btn" id="btn-open" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>ファイルを選ぶ</button>
           </div>
-          <div class="sec">
-            <h3>サンプルで試す</h3>
+          <div class="choice">
+            <h3><span class="ci" aria-hidden="true">🦆</span>サンプルで試す</h3>
+            <p class="hint">用意したモデルで、ひととおり試せます。</p>
             <div class="row wrap" id="sample-row"></div>
           </div>
-          <div class="sec sep">
-            <h3>自由に作る</h3>
+          <div class="choice">
+            <h3><span class="ci" aria-hidden="true">🧱</span>何もないところから自由に作る</h3>
             <p class="hint">3D モデルを使わずに、部品を選んで基礎板の上に置いていきます。</p>
-            <button class="btn block" id="btn-freebuild" type="button">部品を置いて自由に作る →</button>
+            <button class="btn block choice-btn" id="btn-freebuild" type="button">部品を置いて作る →</button>
           </div>
         </section>
 

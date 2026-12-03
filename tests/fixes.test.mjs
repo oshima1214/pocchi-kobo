@@ -106,3 +106,28 @@ test("phone: side panel closed at start, opens from the bottom menu", async () =
     assert.equal(await shown(page, "aside.side"), true);
   } finally { await close(); }
 });
+
+test("open step offers three equal choices", async () => {
+  const { page, close } = await openApp();
+  try {
+    await page.click("#stepbar [data-step=open]");
+    const heads = await page.$$eval("#step-open .choice h3", (hs) => hs.map((h) => h.textContent.trim()));
+    assert.equal(heads.length, 3);
+    assert.match(heads[0], /3D モデルをひらく/);
+    assert.match(heads[1], /サンプルで試す/);
+    assert.match(heads[2], /自由に作る/);
+    assert.equal(await page.$$eval("#step-open .btn.primary", (b) => b.length), 0, "no single red button stands out");
+    const sizes = await page.$$eval("#step-open .choice h3", (hs) => hs.map((h) => getComputedStyle(h).fontSize));
+    assert.ok(sizes.every((x) => parseFloat(x) >= 16), `headings ${sizes}`);
+  } finally { await close(); }
+});
+
+test("next button is not red until a model is opened", async () => {
+  const { page, close } = await openApp();
+  try {
+    await page.click("#stepbar [data-step=open]");
+    const bg = (sel) => page.$eval(sel, (e) => getComputedStyle(e).backgroundColor);
+    assert.equal(await page.$eval("#step-next", (b) => b.disabled), true);
+    assert.notEqual(await bg("#step-next"), "rgb(215, 20, 26)");
+  } finally { await close(); }
+});
