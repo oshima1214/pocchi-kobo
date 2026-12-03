@@ -263,12 +263,22 @@ test("auto tracking starts off, even if it was on last time", async () => {
   } finally { await close(); }
 });
 
-test("turning auto tracking on tucks the guide to the right", async () => {
+test("turning auto tracking on does not tuck the guide by itself", async () => {
   const { page, close } = await openApp({ camera: true, storage: savedParts(2, { "pocchi-kobo-step": "build" }) });
   try {
     await arCalibrating(page);
-    assert.equal(await shown(page, "#ar-guide"), true);
     await page.check("#ar-auto2");
+    await page.waitForTimeout(400);
+    assert.equal(await shown(page, "#ar-guide"), true);
+    assert.equal(await shown(page, "#arbar-tab"), false);
+  } finally { await close(); }
+});
+
+test("the guide tucks to the right with its − button and comes back", async () => {
+  const { page, close } = await openApp({ camera: true, storage: savedParts(2, { "pocchi-kobo-step": "build" }) });
+  try {
+    await arCalibrating(page);
+    await page.click("#ar-guide-hide");
     await page.waitForTimeout(400);
     const vw = await page.evaluate(() => innerWidth);
     const left = await page.$eval("#ar-guide", (e) => e.getBoundingClientRect().left);
@@ -280,3 +290,20 @@ test("turning auto tracking on tucks the guide to the right", async () => {
     assert.equal(await shown(page, "#arbar-tab"), false);
   } finally { await close(); }
 });
+
+for (const [w, h, tag] of [[1300, 860, "desktop"], [375, 812, "phone"]]) {
+  test(`settings never cover the models (${tag})`, async () => {
+    const { page: pg, close } = await openApp({ viewport: { width: w, height: h } });
+    try {
+      await openWizard(pg);
+      const r = (sel) => pg.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, h: b.height }; });
+      const wz = await r("#cvw");
+      for (const pane of ["#pane-src", "#pane-out"]) {
+        const p = await r(pane);
+        const overlap = !(wz.r <= p.l || wz.l >= p.r || wz.b <= p.t || wz.t >= p.b);
+        assert.equal(overlap, false, `${pane} overlaps the settings`);
+        assert.ok(p.h >= 100, `${pane} height ${p.h}`);
+      }
+    } finally { await close(); }
+  });
+}

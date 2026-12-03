@@ -271,6 +271,10 @@ body.split-on .stage > :not(.split):not(#toasts):not(#busy):not(#drop) { display
 .cvw { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: min(760px, calc(100% - 20px)); max-height: 58%;
   display: flex; flex-direction: column; background: var(--paper); border: 1.5px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); z-index: 5; }
 .cvw[hidden], .cv-stats[hidden], .cv-redo[hidden] { display: none; }
+/* 設定画面を開いている間: 上に 2 つのモデル、下に設定画面 (重ねない) */
+.split.wizard-on { grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr); }
+.split.wizard-on .cvw { position: relative; left: auto; bottom: auto; transform: none; grid-column: 1 / -1; justify-self: center;
+  width: min(760px, 100%); max-height: none; min-height: 0; box-shadow: none; }
 .cvw-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .cvw-tabs { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; flex: 1; }
 .cvw-tabs button { border: 1.5px solid var(--line); border-radius: 999px; background: var(--tray); color: var(--ink); padding: 6px 14px; font-weight: 800; font-size: 14px; cursor: pointer; }
@@ -441,7 +445,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
 .arbar .row { gap: 6px; }
 .arbar { padding-right: 44px; transition: transform .25s ease, opacity .25s ease; }
 .arbar.tucked { transform: translateX(calc(100% + 40px)); opacity: 0; pointer-events: none; }
-.ar-guide { transition: transform .25s ease, opacity .25s ease; }
+.ar-guide { transition: transform .25s ease, opacity .25s ease; padding-right: 44px; }
 .ar-guide.tucked { transform: translateX(110vw); opacity: 0; pointer-events: none; }
 .arbar-hide { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--line);
   background: var(--paper); color: var(--ink); font-size: 20px; font-weight: 800; line-height: 1; cursor: pointer; }
@@ -498,6 +502,9 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
   .main { grid-template-columns: 1fr; }
   /* 作業台 (3D) は黄色い看板のすぐ下に貼り付けて、下の道具箱をスクロールしても見えたままにする */
   .split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .split.wizard-on { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); }
+  body[data-ui-step="convert"] .stage { height: 72svh; }  /* スマホの変換: モデル 2 つと設定画面が入るよう高めに */
+  body.side-closed[data-ui-step="convert"] .stage { height: calc(100svh - 130px - env(safe-area-inset-bottom, 0px)); }
   .stage { height: 42vh; height: 42svh; min-height: 260px; order: -1; position: sticky; z-index: 4;
     top: calc(env(safe-area-inset-top, 0px) + var(--head-h, 64px)); border-bottom: 2px solid var(--line); }
   /* 看板の「ひらく・サンプル・書き出す…」は下へスクロールすると隠れ、上へ戻すと出てくる */
@@ -810,6 +817,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
       <div class="ar-handles" id="ar-handles"></div>
       <div class="ar-cropbox" id="ar-cropbox" hidden></div>
       <div class="ar-guide" id="ar-guide" hidden>
+        <button class="arbar-hide" id="ar-guide-hide" type="button" title="右にしまう" aria-label="案内をしまう">−</button>
         <b id="ar-guide-text">基礎板の四隅を押してください (0 / 4)</b>
         <div class="ar-rows" id="ar-cal-row">
           <p class="hint">四隅のポッチを赤く塗った基礎板なら、映すだけで自動で合わせ、動かしても追いかけます。塗っていないときは、四隅のかどを 1 つずつ押します (順番は自由。押して合わせたときは、合わせた後にカメラと基礎板を動かさないでください)。基礎板が小さく映るときは「切り抜く」で広げると押しやすくなります。</p>
@@ -4842,7 +4850,7 @@ const AR_DATA = {
   view: null,       // three.js のカメラの画角・ずれ { fov, aspect, fullW, fullH, x, y, W, H }
   warp: null, warpInv: null,  // 四隅をぴったり合わせるための、描いた絵の小さな変形 (作業台の px → px)
   auto: false,      // 赤く塗った四隅のポッチを自動で見つけ、カメラや基礎板が動いたら追いかける (AR を始めるたびにオフから)
-  guideTucked: false,  // 四隅を合わせる前の案内パネルを右にしまっているか (自動で追うをオンにするとしまう)
+  guideTucked: false,  // 四隅を合わせる前の案内パネルを右にしまっているか (「−」でしまう)
   tucked: false,    // 操作パネルを右にしまっているか
   ref: "corner",    // taps が指すもの: "corner" = 基礎板のかど (手で押した)、"stud" = 四隅のポッチの真ん中 (自動で見つけた)
 };
@@ -5173,7 +5181,6 @@ function arFinishCorners() {
 const _arTrack = { cv: null, ctx: null, last: 0, cand: null, seen: 0, raf: 0 };
 function setArAuto(on, msg) {
   AR_DATA.auto = !!on;
-  AR_DATA.guideTucked = AR_DATA.auto;  // 自動で追う間は、大きな案内は右にしまう (つまみで出せる)
   for (const id of ["ar-auto", "ar-auto2"]) $(id).checked = AR_DATA.auto;
   saveArPrefs();
   _arTrack.cand = null; _arTrack.seen = 0; AR_DATA.lost = 0;
@@ -5353,6 +5360,7 @@ function initAR() {
   // 操作パネルを右にしまう / 出す (しまっても、重ねて見せる・追いかけるはそのまま)
   const tuck = (on) => { AR_DATA.tucked = on; saveArPrefs(); syncArView(); };
   $("arbar-hide").onclick = () => tuck(true);
+  $("ar-guide-hide").onclick = () => { AR_DATA.guideTucked = true; syncArView(); };
   $("arbar-tab").onclick = () => {
     if (AR.is("calibrating")) { AR_DATA.guideTucked = false; syncArView(); }
     else tuck(false);
@@ -5831,6 +5839,9 @@ function setCvPage(pg) {
 // 設定の画面を出す / しまう (しまったら、確定したモデルと「変換し直す」だけ)
 function showWizard(on) {
   $("cvw").hidden = !on;
+  $("split").classList.toggle("wizard-on", on);
+  // モデルの画面の大きさが変わるので、カメラを合わせ直す (並び替えが終わってから)
+  requestAnimationFrame(() => { if (PV.box && S.step === "convert") frameSplit(PV.box); else renderPreviewViews(); });
   if (on) $("cvw").querySelector(".cvw-info").prepend($("cv-stats"));
   else $("cv-bottom").prepend($("cv-stats"));
   $("cvw-cancel").hidden = !(on && CV.group);
