@@ -6,7 +6,7 @@
 <style>body{margin:0}img{max-width:100%}</style>
 </head>
 <body>
-<title>デジタル・レゴブロック</title>
+<title>ブリックス・ナビ</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -573,7 +573,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <rect x="8" y="5" width="10" height="9" rx="3" fill="#16181B"/><rect x="22" y="5" width="10" height="9" rx="3" fill="#16181B"/>
         <rect x="6.5" y="15" width="27" height="5" rx="2.5" fill="#FFCF00" opacity=".9"/>
       </svg>
-    <h1>デジタル・レゴブロック</h1>
+    <h1>ブリックス・ナビ</h1>
     <p>3D モデルをブロックで組み立てる</p>
   </div>
 </div>
@@ -586,7 +586,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <rect x="6.5" y="15" width="27" height="5" rx="2.5" fill="#FFCF00" opacity=".9"/>
       </svg>
       <div>
-        <div class="brand-name">デジタル・レゴブロック</div>
+        <div class="brand-name">ブリックス・ナビ</div>
         <div class="brand-tag">3D モデルをブロックで組み立てる</div>
       </div>
     </div>
@@ -824,7 +824,8 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <b id="ar-guide-text">基礎板の四隅を押してください (0 / 4)</b>
         <div class="ar-rows" id="ar-cal-row">
           <p class="hint">四隅のポッチを赤く塗った基礎板なら、映すだけで自動で合わせ、動かしても追いかけます。塗っていないときは、四隅のかどを 1 つずつ押します (順番は自由。押して合わせたときは、合わせた後にカメラと基礎板を動かさないでください)。基礎板が小さく映るときは「切り抜く」で広げると押しやすくなります。</p>
-          <div class="row"><label class="check"><input type="checkbox" id="ar-auto2"><span>赤い四隅を自動で追う</span></label></div>
+          <div class="row"><label class="check"><input type="checkbox" id="ar-auto2"><span>赤い四隅を自動で見つける</span></label>
+            <button class="btn primary" id="ar-auto-ok" type="button" disabled hidden>確定</button></div>
           <div class="row"><select class="input grow" id="ar-plate" aria-label="基礎板の大きさ"></select><button class="btn" id="ar-crop2" type="button">切り抜く</button><button class="btn" id="ar-uncrop2" type="button" hidden>全体に戻す</button><button class="btn" id="ar-undo-tap" type="button">1 つ戻す</button><button class="btn" id="ar-cancel" type="button">やめる</button></div>
         </div>
         <div class="row"><button class="btn" id="ar-flip2" type="button" title="背面のカメラと前面のカメラ (インカメラ) を切り替える">カメラ切替 (前面 / 背面)</button></div>
@@ -840,8 +841,11 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
           <button class="btn" id="ar-crop-plate" type="button" title="基礎板のまわりだけを大きく見せる">基礎板の所だけ</button>
           <button class="btn" id="ar-uncrop" type="button" hidden>全体に戻す</button>
           <label class="check"><input type="checkbox" id="ar-marks" checked><span>目印</span></label>
-          <label class="check"><input type="checkbox" id="ar-auto"><span>赤い四隅を自動で追う</span></label>
+          <label class="check"><input type="checkbox" id="ar-auto"><span>赤い四隅を自動で見つける</span></label>
           <button class="btn" id="ar-flip" type="button" title="背面のカメラと前面のカメラ (インカメラ) を切り替える">カメラ切替</button>
+          <button class="btn" id="ar-sheet" type="button" title="カメラに映ったシートだけを切り出して、視点を動かして見る">🧊 シートだけ</button>
+          <button class="btn" id="ar-mirror-x" type="button" hidden>↔ 左右反転</button>
+          <button class="btn" id="ar-mirror-y" type="button" hidden>↕ 上下反転</button>
           <button class="btn" id="ar-redo" type="button">合わせ直す</button>
           <button class="btn" id="ar-exit" type="button">デジタルに戻る</button>
         </div>
@@ -4188,8 +4192,9 @@ new ResizeObserver(resize).observe($("stage"));
 controls.addEventListener("change", () => { needRender = true; });
 function loop() {
   requestAnimationFrame(loop);
-  if (arActive()) applyArPose();  // AR: 視点は基礎板に合わせたカメラのまま
+  if (arActive() && !arSheet()) applyArPose();  // AR: 視点は基礎板に合わせたカメラのまま
   else controls.update();
+  if (arSheet()) needRender = true;  // シートの映像は動いているので描き続ける
   if (!needRender) return;
   needRender = false;
   fill.position.copy(camera.position).sub(controls.target).normalize().multiplyScalar(30).add(controls.target);
@@ -4208,8 +4213,8 @@ function modelBox(parts = S.parts) {
   }
   return box;
 }
-function frameView(kind = "fit") {
-  let box = modelBox();
+function frameView(kind = "fit", fitBox = null) {
+  let box = fitBox || modelBox();
   if (box.isEmpty()) box = new THREE.Box3(new THREE.Vector3(-6, 0, -6), new THREE.Vector3(6, 4, 6));
   const c = box.getCenter(new THREE.Vector3()), r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 3);
   const d = r / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.05 / Math.min(1, camera.aspect);  // 縦長の画面では横も入るように
@@ -4879,11 +4884,14 @@ const AR_DATA = {
   auto: false,      // 赤く塗った四隅のポッチを自動で見つけ、カメラや基礎板が動いたら追いかける (AR を始めるたびにオフから)
   guideTucked: false,  // 四隅を合わせる前の案内パネルを右にしまっているか (「−」でしまう)
   tucked: false,    // 操作パネルを右にしまっているか
+  sheet: false,     // シートだけを表示 (カメラの映像からシートを切り出して 3D の基礎板に貼り、視点を動かせる)
+  mirrorX: false, mirrorY: false,  // シートだけの表示の左右・上下反転 (シートとモデルを一緒に)
   ref: "corner",    // taps が指すもの: "corner" = 基礎板のかど (手で押した)、"stud" = 四隅のポッチの真ん中 (自動で見つけた)
 };
 try { const v = JSON.parse(localStorage.getItem("pocchi-kobo-ar") || "null"); if (v && v.plate) AR_DATA.plate = v.plate; if (v && "marks" in v) AR_DATA.marks = !!v.marks; if (v && "tucked" in v) AR_DATA.tucked = !!v.tucked; } catch { /* はじめての人 */ }
 function saveArPrefs() { try { localStorage.setItem("pocchi-kobo-ar", JSON.stringify({ plate: AR_DATA.plate, marks: AR_DATA.marks, auto: AR_DATA.auto, tucked: AR_DATA.tucked })); } catch { /* 覚えなくても困らない */ } }
 const arActive = () => !AR.is("off");
+const arSheet = () => AR_DATA.sheet && AR.is("ready");
 // 合わせたカメラで部品を描くか (切り抜いている間も、合わせ終わっていれば描く)
 const arHasPose = () => !!AR_DATA.pose && (AR.is("ready") || (AR.is("cropping") && AR_DATA.cropFrom === "ready"));
 const arCropped = () => AR_DATA.crop.join() !== "0,0,1,1";
@@ -4969,6 +4977,13 @@ function arSolve() {
   return true;
 }
 function applyArWarp() {
+  if (arSheet()) {  // シートだけ: 変形はせず、反転だけ (シートとモデルを一緒に)
+    canvas.style.transform = "";
+    canvas.style.transformOrigin = "50% 50%";
+    canvas.style.scale = AR_DATA.mirrorX || AR_DATA.mirrorY ? `${AR_DATA.mirrorX ? -1 : 1} ${AR_DATA.mirrorY ? -1 : 1}` : "";
+    return;
+  }
+  canvas.style.scale = "";
   const h = arHasPose() && AR_DATA.warp;
   if (!h) { canvas.style.transform = ""; return; }
   // CSS の matrix3d は列ごとに並べる。(x, y) → (h11 x + h12 y + h13, ...) / (h31 x + h32 y + h33)
@@ -4977,15 +4992,19 @@ function applyArWarp() {
 }
 // クリックした所 (作業台の px) を、変形する前の絵の上の位置に戻す (当たり判定用)
 function arUnwarp(x, y) {
+  if (arSheet()) {  // 反転しているときは、押した所も反転して当てる
+    const r = canvas.getBoundingClientRect();
+    return [AR_DATA.mirrorX ? r.width - x : x, AR_DATA.mirrorY ? r.height - y : y];
+  }
   const h = arHasPose() && AR_DATA.warpInv;
   if (!h) return [x, y];
   const w = h[2][0] * x + h[2][1] * y + h[2][2];
   return [(h[0][0] * x + h[0][1] * y + h[0][2]) / w, (h[1][0] * x + h[1][1] * y + h[1][2]) / w];
 }
-// 毎フレーム: 求めたカメラをそのまま使う (視点の操作では動かない)
+// 毎フレーム: 求めたカメラをそのまま使う (視点の操作では動かない)。シートだけの表示のときは使わない (視点を動かせる)
 let _arViewKey = "";
 function applyArPose() {
-  if (!arHasPose()) return;
+  if (!arHasPose() || arSheet()) return;
   AR_DATA.camMatrix.decompose(camera.position, camera.quaternion, camera.scale);
   camera.updateMatrixWorld(true);
   const v = AR_DATA.view, key = Object.values(v).join();
@@ -5024,13 +5043,59 @@ function rebuildArMarks() {
   needRender = true;
 }
 
+// ---- シートだけの表示: 映像 → 基礎板の上の平面。基礎板の上の点 (X, Z) が映像のどこ (0〜1) に写るかを、四隅から求めた変換で引く
+let _arSheetMesh = null;
+function buildArSheet() {
+  if (_arSheetMesh) { scene.remove(_arSheetMesh); _arSheetMesh.geometry.dispose(); _arSheetMesh.material.dispose(); _arSheetMesh = null; }
+  if (AR_DATA.taps.length < 4) return;
+  const Hm = solveHomography(arRefPoints(), AR_DATA.taps);  // 床 (X, Z) → 映像 (0〜1)
+  const tex = new THREE.VideoTexture($("ar-video"));
+  const cs = arPlateCorners(AR_DATA.plate), [x0, z0] = cs[0], [x1, z1] = cs[2];
+  const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: tex }, H: { value: new THREE.Matrix3().set(...Hm[0], ...Hm[1], ...Hm[2]) } },
+    vertexShader: "varying vec2 vXZ; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vXZ = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }",
+    fragmentShader: "uniform sampler2D map; uniform mat3 H; varying vec2 vXZ; void main() { vec3 p = H * vec3(vXZ, 1.0); vec2 uv = p.xy / p.z;"
+      + " if (p.z <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { gl_FragColor = vec4(0.5, 0.5, 0.5, 1.0); return; }"
+      + " gl_FragColor = texture2D(map, vec2(uv.x, 1.0 - uv.y)); }",
+  });
+  _arSheetMesh = new THREE.Mesh(geo, mat);
+  _arSheetMesh.position.set((x0 + x1) / 2, -0.01, (z0 + z1) / 2);
+  _arSheetMesh.name = "ar-sheet";
+  _arSheetMesh.raycast = () => {};
+  scene.add(_arSheetMesh);
+}
+function setArSheet(on) {
+  if (on && !AR.is("ready")) return;
+  AR_DATA.sheet = on;
+  if (on) {
+    buildArSheet();
+    camera.clearViewOffset(); _arViewKey = ""; camera.fov = 38;
+    resize();
+    const cs = arPlateCorners(AR_DATA.plate);  // シート全体が入るように
+    frameView("fit", new THREE.Box3(new THREE.Vector3(cs[0][0], 0, cs[0][1]), new THREE.Vector3(cs[2][0], 2, cs[2][1])).union(modelBox()));
+  } else {
+    if (_arSheetMesh) _arSheetMesh.visible = false;
+    AR_DATA.mirrorX = AR_DATA.mirrorY = false;
+    if (AR_DATA.pose) arSolve();  // カメラの見え方に戻す
+  }
+  syncArView();
+}
+
 // 画面の見た目を AR の状態に合わせる
 function syncArView() {
   const on = arActive(), ready = AR.is("ready"), cal = AR.is("calibrating"), crop = AR.is("cropping"), posed = arHasPose();
+  const sheet = arSheet();
   setUi("mode", on ? "ar" : "digital");
+  setUi("arview", sheet ? "sheet" : "camera");
   document.body.classList.toggle("ar-on", on);
+  if (_arSheetMesh) _arSheetMesh.visible = sheet;
+  $("ar-sheet").textContent = sheet ? "📷 カメラの見え方" : "🧊 シートだけ";
+  for (const id of ["ar-mirror-x", "ar-mirror-y"]) $(id).hidden = !sheet;
+  for (const id of ["ar-crop", "ar-crop-plate", "ar-rotate"]) $(id).hidden = sheet;
   for (const b of $$("button[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === (on ? "ar" : "digital")));
-  $("ar-video").hidden = !on;
+  $("ar-video").hidden = !on || sheet;
   $("ar-guide").hidden = !(cal || crop || AR.is("starting"));
   $("ar-guide").classList.toggle("tucked", cal && AR_DATA.guideTucked);
   if (!cal || !AR_DATA.auto) { AR_DATA.found = []; $("ar-found").textContent = ""; }
@@ -5041,11 +5106,11 @@ function syncArView() {
   $("ar-crop-row").hidden = !crop;
   baseGroup.visible = !on;
   grid.visible = !on && !S.baseplate;
-  arMarks.visible = posed && AR_DATA.marks;
+  arMarks.visible = posed && AR_DATA.marks && !sheet;
   // 部品は合わせ終わってから出す (四隅を押している間は、カメラの映像だけ)
   for (const m of [partsGroup, outlineGroup, overlayGroup, edgeGroup]) m.visible = !on || posed;
-  controls.enableRotate = controls.enableZoom = controls.enablePan = !on;
-  if (on) { scene.background = null; renderer.setClearColor(0x000000, 0); } else themeColors();
+  controls.enableRotate = controls.enableZoom = controls.enablePan = !on || sheet;
+  if (on && !sheet) { scene.background = null; renderer.setClearColor(0x000000, 0); } else themeColors();
   if (AR.is("starting")) $("ar-guide-text").textContent = "カメラを起こしています…";
   if (cal) refreshArGuide();
   if (crop) $("ar-guide-text").textContent = "映像の上で、見たい所を四角く囲んでください";
@@ -5057,8 +5122,11 @@ function syncArView() {
   needRender = true;
 }
 function refreshArGuide() {
-  const n = AR_DATA.taps.length;
+  const n = AR_DATA.taps.length, ready4 = AR_DATA.auto && !n && !!AR_DATA.candidate;
+  $("ar-auto-ok").hidden = !AR_DATA.auto;
+  $("ar-auto-ok").disabled = !ready4;
   $("ar-guide-text").textContent = n >= 4 ? "四隅がうまく合いません。押し直してください"
+    : ready4 ? "赤い四隅を 4 つ見つけました。黄色い丸が四隅に付いていれば「確定」を押してください"
     : AR_DATA.auto && !n ? `赤く塗った四隅のポッチを探しています… 見つけた赤い点: ${Math.min((AR_DATA.found || []).length, 99)} / 4 (基礎板全体を映してください)`
     : `基礎板の四隅を押してください (${n} / 4)`;
   $("ar-undo-tap").disabled = !n;
@@ -5076,7 +5144,7 @@ function refreshArBar() {
 function renderArHandles() {
   const box = $("ar-handles");
   box.textContent = "";
-  const show = AR.is("calibrating") || (AR.is("ready") && AR_DATA.marks);
+  const show = AR.is("calibrating") || (AR.is("ready") && AR_DATA.marks && !arSheet());
   if (!show) return;
   const c = arCover();
   AR_DATA.taps.forEach((p, i) => {
@@ -5207,13 +5275,25 @@ function arFinishCorners() {
 
 // ---- 赤い四隅を自動で見つけて追いかける (映像を小さく縮めて、だいたい 1 秒に 15 回調べる)
 const _arTrack = { cv: null, ctx: null, last: 0, cand: null, seen: 0, raf: 0 };
+// 見つけた四隅で合わせる (確定)。合わせたら自動で見つけるのはオフ (カメラが動いても追いかけない。「合わせ直す」でやり直せる)
+function confirmArAuto() {
+  const q = AR_DATA.candidate;
+  if (!q) return;
+  AR_DATA.auto = false; AR_DATA.candidate = null;
+  for (const id of ["ar-auto", "ar-auto2"]) $(id).checked = false;
+  AR_DATA.ref = "stud";
+  AR_DATA.taps = q.map((p) => [p[0], p[1]]);
+  arFinishCorners();
+  if (AR.is("ready")) toast("赤い四隅で合わせました。自動で見つけるのはオフにしました (やり直すときは「合わせ直す」)", "info", 6000);
+}
 function setArAuto(on, msg) {
   AR_DATA.auto = !!on;
+  AR_DATA.candidate = null;
   for (const id of ["ar-auto", "ar-auto2"]) $(id).checked = AR_DATA.auto;
   saveArPrefs();
   _arTrack.cand = null; _arTrack.seen = 0; AR_DATA.lost = 0;
   if (msg) toast(msg, "info", 5000);
-  if (AR_DATA.auto && AR.is("ready") && AR_DATA.ref !== "stud") {  // 手で合わせた後に入れた: 赤い四隅を見つけ直す
+  if (AR_DATA.auto && AR.is("ready")) {  // 合わせた後に入れた: 赤い四隅を見つけ直す (確定で合わせ直す)
     AR_DATA.taps = []; AR_DATA.pose = null; AR_DATA.lockF = null; AR.go("calibrating");
   }
   if (AR.is("calibrating")) refreshArGuide();
@@ -5239,6 +5319,7 @@ function startArTracking() {
 }
 // 映像の中の赤い点を、映像の 0〜1 の位置で返す。aspect: 縦横をそろえるための 横 / 縦
 function arDetectRed() {
+  if (_arTrack.fake) return { pts: _arTrack.fake.map((p) => [...p]), aspect: 16 / 9 };  // テスト用 (映像の代わり)
   const v = $("ar-video");
   if (!v.videoWidth || v.readyState < 2) return null;
   const W = 640, H = Math.max(1, Math.round(W * v.videoHeight / v.videoWidth));  // 小さな点も拾えるよう、細かめに
@@ -5266,16 +5347,12 @@ function arTrackTick(now) {
     showArFound();
     refreshArGuide();
     const q = pickCornerQuad(pts, 0.004);
-    // 3 回続けて同じ所に見えたら合わせる (たまたま赤い物が映っただけで合わせない)
+    // 3 回続けて同じ所に見えたら「確定」を押せるようにする (たまたま赤い物が映っただけでは押せない)。合わせるのは確定を押したとき
     if (q && _arTrack.cand && q.every((p, i) => Math.hypot(p[0] - _arTrack.cand[i][0], p[1] - _arTrack.cand[i][1]) < 0.03)) _arTrack.seen++;
     else _arTrack.seen = q ? 1 : 0;
     _arTrack.cand = q;
-    if (_arTrack.seen < 3) return;
-    _arTrack.cand = null; _arTrack.seen = 0;
-    AR_DATA.ref = "stud";
-    AR_DATA.taps = q.map(fromSq);
-    arFinishCorners();
-    if (AR.is("ready")) toast("赤い四隅を見つけて合わせました。動かしても追いかけます", "info", 5000);
+    AR_DATA.candidate = _arTrack.seen >= 3 ? q.map(fromSq) : null;
+    refreshArGuide();
     return;
   }
   if (AR_DATA.ref !== "stud") return;  // 手で合わせたものは動かさない
@@ -5338,6 +5415,7 @@ async function startAR() {
 }
 function stopAR() {
   if (!arActive()) return;
+  if (AR_DATA.sheet) setArSheet(false);
   if (AR_DATA.stream) AR_DATA.stream.getTracks().forEach((t) => t.stop());
   AR_DATA.stream = null;
   $("ar-video").srcObject = null;
@@ -5387,7 +5465,11 @@ function initAR() {
   }
   $("ar-undo-tap").onclick = () => { AR_DATA.taps.pop(); refreshArGuide(); renderArHandles(); };
   $("ar-cancel").onclick = () => stopAR();
-  $("ar-redo").onclick = () => { AR_DATA.taps = []; AR_DATA.pose = null; AR_DATA.lockF = null; AR_DATA.lost = 0; AR.go("calibrating"); };
+  $("ar-redo").onclick = () => { if (AR_DATA.sheet) setArSheet(false); AR_DATA.taps = []; AR_DATA.pose = null; AR_DATA.lockF = null; AR_DATA.lost = 0; AR.go("calibrating"); };
+  $("ar-auto-ok").onclick = () => confirmArAuto();
+  $("ar-sheet").onclick = () => setArSheet(!AR_DATA.sheet);
+  $("ar-mirror-x").onclick = () => { AR_DATA.mirrorX = !AR_DATA.mirrorX; applyArWarp(); };
+  $("ar-mirror-y").onclick = () => { AR_DATA.mirrorY = !AR_DATA.mirrorY; applyArWarp(); };
   for (const id of ["ar-auto", "ar-auto2"]) { $(id).checked = AR_DATA.auto; $(id).onchange = (e) => setArAuto(e.target.checked); }
   $("ar-rotate").onclick = () => {
     const square = AR_DATA.plate[0] === AR_DATA.plate[1];
@@ -6378,7 +6460,7 @@ async function openPocchi(file) {
     project = JSON.parse(await zip.file("project.json").async("string"));
   } catch { project = null; }
   if (!project || project.format !== "pocchi" || !(project.version <= POCCHI_VERSION) || !project.state) {
-    return toast(`このファイルは読めません (${file.name})。デジタル・レゴブロックで保存した .pocchi を選んでください`, "err", 8000);
+    return toast(`このファイルは読めません (${file.name})。ブリックス・ナビで保存した .pocchi を選んでください`, "err", 8000);
   }
   if (!(await confirmReplace())) return;
   closeModel();
@@ -7027,7 +7109,8 @@ function whenIdle(timeout = 20000) {
   });
 }
 window.__pocchi = { state: appState, whenIdle, machines: { gesture: GESTURE, preview: PREVIEW, clear: CLEAR, ar: AR }, cancelGesture,
-  setMode, ar: { data: AR_DATA, solve: arSolve, applyPose: applyArPose, setCrop: setArCrop, cropToPlate: arCropToPlate, unwarp: arUnwarp, finishCorners: arFinishCorners, cover: arCover, toStage: arToStage, corners: arPlateCorners, camera },
+  controlsEnabled: () => controls.enableRotate,
+  setMode, ar: { fakeRed: (pts) => { _arTrack.fake = pts; }, sheetVisible: () => !!(_arSheetMesh && _arSheetMesh.visible), data: AR_DATA, solve: arSolve, applyPose: applyArPose, setCrop: setArCrop, cropToPlate: arCropToPlate, unwarp: arUnwarp, finishCorners: arFinishCorners, cover: arCover, toStage: arToStage, corners: arPlateCorners, camera },
   setStep: (id) => selectStep(id), setTab: (name) => selectStep(stepFromSaved(name, true, true)), openPane, closePane, showAll: () => { showAll(); refreshView(); refreshOrder(); },
   S, convertOptions, findRedBlobs, pickCornerQuad, previewOpacity: () => { const m = PV.out.children[0]; return m ? m.material.opacity : null; }, steps, setLayer, setPiece, goZero, layerStep, pieceStep, togglePlay, runConvert, reconvert, openFiles, openSample,
   exportZip, checkParts, undo, redo, addPart, moveSelected, rotateSelected, deleteSelected, duplicateSelected, setPlacing,
