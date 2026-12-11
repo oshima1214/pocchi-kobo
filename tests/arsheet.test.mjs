@@ -14,11 +14,11 @@ async function calibrating(page) {
 // 映像の中の赤い点の代わり (0〜1 の位置と大きさ)
 const RED = [[0.3, 0.3, 12], [0.7, 0.3, 12], [0.7, 0.7, 12], [0.3, 0.7, 12]];
 
-test("the app is called ブリックス・ナビ", async () => {
+test("the app is called ブリックナビ", async () => {
   const { page, close } = await openApp();
   try {
-    assert.equal(await page.title(), "ブリックス・ナビ");
-    assert.equal((await page.textContent(".brand-name")).trim(), "ブリックス・ナビ");
+    assert.equal(await page.title(), "ブリックナビ");
+    assert.equal((await page.textContent(".brand-name")).trim(), "ブリックナビ");
     assert.ok(!(await page.evaluate(() => document.body.innerHTML)).includes("レゴブロック"));
   } finally { await close(); }
 });

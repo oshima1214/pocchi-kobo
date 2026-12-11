@@ -6,7 +6,7 @@
 <style>body{margin:0}img{max-width:100%}</style>
 </head>
 <body>
-<title>ブリックス・ナビ</title>
+<title>ブリックナビ</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -573,7 +573,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <rect x="8" y="5" width="10" height="9" rx="3" fill="#16181B"/><rect x="22" y="5" width="10" height="9" rx="3" fill="#16181B"/>
         <rect x="6.5" y="15" width="27" height="5" rx="2.5" fill="#FFCF00" opacity=".9"/>
       </svg>
-    <h1>ブリックス・ナビ</h1>
+    <h1>ブリックナビ</h1>
     <p>3D モデルをブロックで組み立てる</p>
   </div>
 </div>
@@ -586,7 +586,7 @@ body[data-ui-ar="cropping"] #view { cursor: crosshair; }
         <rect x="6.5" y="15" width="27" height="5" rx="2.5" fill="#FFCF00" opacity=".9"/>
       </svg>
       <div>
-        <div class="brand-name">ブリックス・ナビ</div>
+        <div class="brand-name">ブリックナビ</div>
         <div class="brand-tag">3D モデルをブロックで組み立てる</div>
       </div>
     </div>
@@ -6460,7 +6460,7 @@ async function openPocchi(file) {
     project = JSON.parse(await zip.file("project.json").async("string"));
   } catch { project = null; }
   if (!project || project.format !== "pocchi" || !(project.version <= POCCHI_VERSION) || !project.state) {
-    return toast(`このファイルは読めません (${file.name})。ブリックス・ナビで保存した .pocchi を選んでください`, "err", 8000);
+    return toast(`このファイルは読めません (${file.name})。ブリックナビで保存した .pocchi を選んでください`, "err", 8000);
   }
   if (!(await confirmReplace())) return;
   closeModel();
